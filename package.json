@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "test": "npm --prefix infra test",
+    "test": "vitest run src && npm --prefix infra test",
+    "test:frontend": "vitest run src",
+    "test:infra": "npm --prefix infra test",
     "preview": "vite preview",
     "enrich": "tsx scripts/enrich.ts",
     "embeddings": "tsx scripts/generate-embeddings.ts",
@@ -15,6 +17,7 @@
     "chat:compare": "tsx scripts/compare-chat-models.ts"
   },
   "dependencies": {
+    "aws-amplify": "^6.22.3",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router-dom": "^7.18.3"
@@ -22,6 +25,9 @@
   "devDependencies": {
     "@aws-sdk/client-bedrock-runtime": "^3.1198.0",
     "@eslint/js": "^10.0.1",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@types/node": "^24.19.4",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
@@ -30,9 +36,11 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.4",
     "globals": "^17.11.0",
+    "jsdom": "^29.1.1",
     "tsx": "^4.23.16",
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.67.0",
-    "vite": "^8.2.2"
+    "vite": "^8.2.2",
+    "vitest": "^5.1.2"
   }
 }
