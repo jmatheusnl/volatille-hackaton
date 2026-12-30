@@ -1,13 +1,12 @@
 # Volatille 🌷
 
-**Aromas que acolhem.** Loja headless de difusores de ambiente, publicada na AWS com
-arquitetura serverless, back-end orientado a eventos, infraestrutura em AWS CDK e
-recursos de IA generativa com Amazon Bedrock.
+**Aromas que acolhem.** Loja headless demonstrativa de difusores de ambiente, publicada na AWS com arquitetura serverless, back-end orientado a eventos, infraestrutura em AWS CDK e recursos de IA generativa com Amazon Bedrock.
 
-Evolução do **Desafio 1 (Commerce serverless na AWS)** para o **Desafio 2 (IA no catálogo e na busca)**.
+Projeto derivado da implementação original da Volatille, adaptado para desenvolvimento colaborativo no hackathon (desafio 3) da formação da trilha AWS AI FDE for Commerce.
 
-- **Loja:** https://d3rcanwvhy5dbx.cloudfront.net
-- **Repositório:** https://github.com/jmatheusnl/volatille
+- **Loja:** [https://d3ty8goo33x35u.cloudfront.net](https://d3ty8goo33x35u.cloudfront.net)
+- **Repositório:** [https://github.com/jmatheusnl/volatille-hackaton](https://github.com/jmatheusnl/volatille-hackaton)
+- **Projeto de origem:** [https://github.com/jmatheusnl/volatille](https://github.com/jmatheusnl/volatille)
 
 ## Arquitetura
 
@@ -444,7 +443,7 @@ src/               front-end React + TypeScript (vitrine, página de produto, sa
 scripts/           enriquecimento, geração de embeddings, páginas estáticas/GEO e comparações
 docs/              diagramas e base de conhecimento (docs/product-knowledge/)
 infra/bin/         entrada do CDK
-infra/lib/         stacks (InfraStack, GithubOidcStack) e constructs por serviço
+infra/lib/         stacks (InfraStackHackaton, GithubOidcStackHackaton) e constructs por serviço
 infra/lambda/      código das Lambdas (product, basket, ordering, assistant, shared)
 infra/test/        testes automatizados Jest (Lambdas, origin-verify e stack CDK)
 .github/           workflow de lint, build, testes e deploy automático (GitHub Actions + OIDC)
@@ -466,20 +465,40 @@ Amazon Bedrock em `sa-east-1`.
 
 ## Testes e implantação
 
-Requisitos: AWS CLI v2 e um perfil com permissão na conta.
+Requisitos: Node.js 22 ou 24, npm, AWS CLI v2 e um perfil AWS com permissões na conta.
 
 ```bash
-# na raiz: lint, build (gera dist/, páginas /produto/:id, sitemap.xml e llms.txt) e testes
-npm install
+# na raiz do projeto
+npm ci
 npm run lint
 npm run build
 npm test
 
+# infraestrutura
 cd infra
-npm install
-npx cdk bootstrap --profile SEU_PERFIL   # só na primeira vez na conta/região
-npx cdk deploy InfraStack --profile SEU_PERFIL
+npm ci
+
+# deploy da infraestrutura independente
+npx cdk deploy InfraStackHackaton --profile SEU_PERFIL \
+  --require-approval never \
+  -c oidcProviderArn=arn:aws:iam::SUA_CONTA:oidc-provider/token.actions.githubusercontent.com
 ```
+
+A infraestrutura é publicada na região `sa-east-1`. O CDK apresenta a URL do site no
+output `InfraStackHackaton.SiteUrl`.
+
+O contexto `oidcProviderArn` referencia o provedor OIDC do GitHub já existente na conta
+AWS. Ele é necessário para a síntese das stacks, mesmo quando o deploy é direcionado
+somente à `InfraStackHackaton`.
+
+Para conferir a identidade AWS antes do deploy:
+
+```bash
+aws sts get-caller-identity --profile SEU_PERFIL
+```
+
+`SUA_CONTA` é apenas um placeholder. Não coloque credenciais pessoais nem torne o nome
+do perfil `formacao` obrigatório para todos os integrantes.
 
 Os testes Jest em `infra/test/` cobrem validação da sacola/itens e do cabeçalho interno,
 recálculo de preço no checkout, falha de publicação no EventBridge sem apagar a sacola,
@@ -489,21 +508,37 @@ raciocínio e links citados, além de respostas vazias/erros do Bedrock no chat.
 asserções da stack cobrem APIs, throttling, CloudFront, segredo, DLQ/SNS e configuração
 do Bedrock.
 
-A região é `sa-east-1` (`infra/bin/infra.ts`). Ao final, o CDK mostra a URL em
-`InfraStack.SiteUrl`. Para habilitar notificações por e-mail do alarme da DLQ, defina
+A região é `sa-east-1` (`infra/bin/infra.ts`). Para habilitar notificações por e-mail do
+alarme da DLQ, defina
 `ALERT_EMAIL` no ambiente antes do `cdk deploy`.
 
 ### Deploy automático (GitHub Actions + OIDC)
 
-O workflow em `.github/workflows/deploy.yml` executa `npm run lint`, `npm run build`,
-`npm test` em `infra/` e `npx cdk deploy InfraStack` a cada `push` na `main` (ou via
-`workflow_dispatch`), autenticando na AWS via OIDC sem chaves estáticas.
+O workflow em `.github/workflows/deploy.yml` executa lint, build, testes automatizados e
+deploy da stack `InfraStackHackaton` a cada push na branch `main`, ou manualmente por
+`workflow_dispatch`.
+
+A autenticação na AWS utiliza GitHub Actions OIDC, sem necessidade de armazenar chaves de
+acesso AWS no GitHub. A role de deploy é exclusiva do repositório
+`jmatheusnl/volatille-hackaton`, com confiança restrita à branch `main`.
+
+Secrets necessários no repositório:
+
+- `AWS_DEPLOY_ROLE_ARN`: ARN da role `GithubOidcStackHackaton`.
+- `AWS_ACCOUNT_ID`: ID da conta AWS de destino.
+
+A stack `GithubOidcStackHackaton` já deve estar implantada antes de executar o workflow
+pela primeira vez. Ela utiliza o provedor OIDC existente na conta.
+
+`SUA_CONTA` é apenas um placeholder. Não coloque credenciais pessoais nem torne o nome do
+perfil `formacao` obrigatório para todos os integrantes.
 
 Para configurar na primeira vez, publique a stack de OIDC da sua máquina:
 
 ```bash
 cd infra
-npx cdk deploy GithubOidcStack --profile SEU_PERFIL
+npx cdk deploy GithubOidcStackHackaton --profile SEU_PERFIL \
+  -c oidcProviderArn=arn:aws:iam::SUA_CONTA:oidc-provider/token.actions.githubusercontent.com
 ```
 
 Cadastre o output `DeployRoleArn` no secret `AWS_DEPLOY_ROLE_ARN` do repositório
@@ -513,11 +548,16 @@ no GitHub (e opcionalmente `AWS_ACCOUNT_ID` para validar a conta de destino).
 
 ```bash
 cd infra
-npx cdk destroy --profile SEU_PERFIL
+npx cdk destroy InfraStackHackaton --profile SEU_PERFIL \
+  -c oidcProviderArn=arn:aws:iam::SUA_CONTA:oidc-provider/token.actions.githubusercontent.com
 ```
 
-Apaga a stack, incluindo tabelas, segredo e arquivos do site. Os dados são perdidos. Os
-recursos do bootstrap do CDK e alguns grupos de logs auxiliares podem permanecer.
+Apaga os recursos associados à stack, incluindo tabelas, segredo e arquivos do site. Os
+dados armazenados podem ser perdidos. A stack `GithubOidcStackHackaton` é independente e
+não é removida por esse comando.
+
+**Atenção:** não remova a infraestrutura sem confirmar que não existem dados ou recursos
+necessários para a equipe.
 
 ## Limitações conhecidas
 
@@ -528,6 +568,14 @@ recursos do bootstrap do CDK e alguns grupos de logs auxiliares podem permanecer
 - O catálogo e os vetores do assistente são estáticos no deploy (`public/products.json`,
   `scripts/embeddings-cohere.json` e `scripts/knowledge-base-embeddings.json`); alterações
   exigem novo build e deploy.
+
+## Equipe
+
+Projeto desenvolvido colaborativamente durante o hackathon.
+
+- José Matheus Nogueira Luciano
+- Felipe Rafael Ferreira Silva
+- Elisa de Fatima Ranikelly Sousa Araujo
 
 ## Autor
 
