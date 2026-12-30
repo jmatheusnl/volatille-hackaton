@@ -33,8 +33,7 @@ export class GithubOidcStack extends cdk.Stack {
           StringEquals: {
             'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
             'token.actions.githubusercontent.com:sub':
-              `repo:jmatheusnl@145486576/${props.repository}@${props.repositoryId}:ref:refs/heads/${props.branch}`,
-          },
+              `repo:jmatheusnl@145486576/${props.repository.split('/')[1]}@${props.repositoryId}:ref:refs/heads/${props.branch}`,          },
         },
       ),
       description: `Role OIDC para deploy do ${props.repository} na branch ${props.branch}`,
