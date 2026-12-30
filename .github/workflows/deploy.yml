@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-main
+  group: deploy-hackaton-main
   cancel-in-progress: false
 
 jobs:
@@ -60,7 +60,7 @@ jobs:
             echo "Unexpected AWS account"
             exit 1
           fi
-          
-      - name: Deploy InfraStack
+
+      - name: Deploy InfraStackHackaton
         working-directory: infra
-        run: npx cdk deploy InfraStack --require-approval never
+        run: npx cdk deploy InfraStackHackaton --require-approval never
