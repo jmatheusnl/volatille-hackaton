@@ -1,6 +1,8 @@
 import { join } from 'node:path';
 import * as cdk from 'aws-cdk-lib';
 import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
+import { HttpJwtAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
+import * as cognito from 'aws-cdk-lib/aws-cognito';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as cloudwatchActions from 'aws-cdk-lib/aws-cloudwatch-actions';
@@ -20,6 +22,8 @@ import { applyHttpApiThrottling } from './http-api-throttle';
 type OrderingServiceProps = {
   eventBus: events.IEventBus;
   originVerifySecret: cdk.SecretValue;
+  userPool: cognito.IUserPool;
+  userPoolClientId: string;
 };
 
 export class OrderingService extends Construct {
@@ -102,6 +106,19 @@ export class OrderingService extends Construct {
       path: '/api/orders/{id}',
       methods: [apigwv2.HttpMethod.GET],
       integration,
+    });
+    const authorizer = new HttpJwtAuthorizer(
+      'CognitoAuthorizer',
+      `https://cognito-idp.${cdk.Aws.REGION}.amazonaws.com/${props.userPool.userPoolId}`,
+      {
+        jwtAudience: [props.userPoolClientId],
+      },
+    );
+    httpApi.addRoutes({
+      path: '/api/orders/me/{id}',
+      methods: [apigwv2.HttpMethod.GET],
+      integration,
+      authorizer,
     });
 
     this.httpApi = httpApi;

@@ -8,6 +8,7 @@ import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import { Construct } from 'constructs';
 import { AssistantService } from './assistant-service';
 import { BasketService } from './basket-service';
+import { CognitoService } from './cognito-service';
 import { OrderingService } from './ordering-service';
 import { loadCatalog, ProductService } from './product-service';
 
@@ -31,6 +32,7 @@ export class InfraStack extends cdk.Stack {
       },
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
+    const cognito = new CognitoService(this, 'Cognito');
 
     const product = new ProductService(this, 'Product', {
       originVerifySecret: originVerifySecret.secretValue,
@@ -39,10 +41,14 @@ export class InfraStack extends cdk.Stack {
       priceLookup: product.priceLookup,
       eventBus,
       originVerifySecret: originVerifySecret.secretValue,
+      userPool: cognito.userPool,
+      userPoolClientId: cognito.userPoolClient.userPoolClientId,
     });
     const ordering = new OrderingService(this, 'Ordering', {
       eventBus,
       originVerifySecret: originVerifySecret.secretValue,
+      userPool: cognito.userPool,
+      userPoolClientId: cognito.userPoolClient.userPoolClientId,
     });
     const assistant = new AssistantService(this, 'Assistant', {
       originVerifySecret: originVerifySecret.secretValue,
@@ -130,7 +136,7 @@ export class InfraStack extends cdk.Stack {
               "font-src 'self' https://fonts.gstatic.com",
               "img-src 'self' data:",
               'frame-src https://www.youtube.com',
-              "connect-src 'self'",
+              "connect-src 'self' https://cognito-idp.sa-east-1.amazonaws.com",
               "media-src 'self'",
               "object-src 'none'",
               "base-uri 'self'",
@@ -225,6 +231,12 @@ export class InfraStack extends cdk.Stack {
 
     new cdk.CfnOutput(this, 'SiteUrl', {
       value: `https://${distribution.distributionDomainName}`,
+    });
+    new cdk.CfnOutput(this, 'CognitoUserPoolId', {
+      value: cognito.userPool.userPoolId,
+    });
+    new cdk.CfnOutput(this, 'CognitoUserPoolClientId', {
+      value: cognito.userPoolClient.userPoolClientId,
     });
   }
 }
