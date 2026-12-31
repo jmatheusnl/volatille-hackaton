@@ -15,4 +15,5 @@ export type OrderPayload = {
   totalItems: number
   totalAmount: number
   status: 'confirmed'
+  payment?: { method: 'pix' | 'card'; brand?: string; last4?: string; installments?: number }
 }
