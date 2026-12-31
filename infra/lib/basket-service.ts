@@ -1,6 +1,8 @@
 import { join } from 'node:path';
 import * as cdk from 'aws-cdk-lib';
 import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
+import { HttpJwtAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
+import * as cognito from 'aws-cdk-lib/aws-cognito';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as events from 'aws-cdk-lib/aws-events';
@@ -14,6 +16,8 @@ type BasketServiceProps = {
   priceLookup: lambda.IFunction;
   eventBus: events.IEventBus;
   originVerifySecret: cdk.SecretValue;
+  userPool: cognito.IUserPool;
+  userPoolClientId: string;
 };
 
 export class BasketService extends Construct {
@@ -67,6 +71,19 @@ export class BasketService extends Construct {
         apigwv2.HttpMethod.DELETE,
       ],
       integration,
+    });
+    const authorizer = new HttpJwtAuthorizer(
+      'CognitoAuthorizer',
+      `https://cognito-idp.${cdk.Aws.REGION}.amazonaws.com/${props.userPool.userPoolId}`,
+      {
+        jwtAudience: [props.userPoolClientId],
+      },
+    );
+    httpApi.addRoutes({
+      path: '/api/basket/{id}/checkout-auth',
+      methods: [apigwv2.HttpMethod.POST],
+      integration,
+      authorizer,
     });
 
     httpApi.addRoutes({

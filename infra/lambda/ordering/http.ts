@@ -7,6 +7,17 @@ const dynamo = new DynamoDBClient({});
 
 type HttpEvent = OriginHeadersEvent & {
   pathParameters?: { id?: string };
+  rawPath?: string;
+  routeKey?: string;
+  requestContext?: {
+    authorizer?: {
+      jwt?: {
+        claims?: {
+          sub?: string;
+        };
+      };
+    };
+  };
 };
 
 function tableName(): string {
@@ -72,6 +83,16 @@ export async function handler(event: HttpEvent) {
 
   if (!result.Item) {
     return json(404, { message: 'Pedido não encontrado' });
+  }
+
+  const isProtectedOrder =
+    event.rawPath?.includes('/api/orders/me/') ||
+    event.routeKey?.includes('/api/orders/me/');
+  if (isProtectedOrder) {
+    const sub = event.requestContext?.authorizer?.jwt?.claims?.sub;
+    if (!sub || result.Item.userSub?.S !== sub) {
+      return json(404, { message: 'Pedido não encontrado' });
+    }
   }
 
   return json(200, toOrder(result.Item));

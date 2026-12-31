@@ -40,6 +40,13 @@ type HttpEvent = OriginHeadersEvent & {
     http?: {
       method?: string;
     };
+    authorizer?: {
+      jwt?: {
+        claims?: {
+          sub?: string;
+        };
+      };
+    };
   };
 };
 
@@ -234,7 +241,12 @@ async function handleDelete(tableName: string, id: string) {
   return { statusCode: 204 };
 }
 
-async function handleCheckout(tableName: string, id: string, body: string) {
+async function handleCheckout(
+  tableName: string,
+  id: string,
+  body: string,
+  userSub?: string,
+) {
   const result = await dynamo.send(
     new GetItemCommand({
       TableName: tableName,
@@ -293,6 +305,7 @@ async function handleCheckout(tableName: string, id: string, body: string) {
     items: orderItems,
     totalItems,
     totalAmount: Number(totalAmount.toFixed(2)),
+    ...(userSub ? { userSub } : {}),
   };
 
   const eventResult = await eventBridge.send(
@@ -334,6 +347,9 @@ export async function handler(event: HttpEvent) {
 
   const tableName = env('TABLE_NAME');
   const method = event.requestContext?.http?.method?.toUpperCase();
+  const isAuthCheckout =
+    event.rawPath?.endsWith('/checkout-auth') ||
+    event.routeKey?.endsWith('/checkout-auth');
   const body = event.isBase64Encoded
     ? Buffer.from(event.body ?? '', 'base64').toString('utf8')
     : (event.body ?? '');
@@ -353,6 +369,13 @@ export async function handler(event: HttpEvent) {
   }
   if (method === 'POST' && (event.rawPath?.endsWith('/checkout') || event.routeKey?.endsWith('/checkout'))) {
     return handleCheckout(tableName, id, body);
+  }
+  if (method === 'POST' && isAuthCheckout) {
+    const userSub = event.requestContext?.authorizer?.jwt?.claims?.sub;
+    if (!userSub) {
+      return json(401, { message: 'Autenticação inválida' });
+    }
+    return handleCheckout(tableName, id, body, userSub);
   }
 
   return json(405, { message: 'Método não permitido' });

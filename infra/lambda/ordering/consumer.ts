@@ -25,6 +25,7 @@ type CheckoutRequestedDetail = {
   items: OrderItemDetail[];
   totalItems: number;
   totalAmount: number;
+  userSub?: string;
   payment?: unknown;
 };
 
@@ -61,6 +62,7 @@ function isCheckoutDetail(value: unknown): value is CheckoutRequestedDetail {
     detail.items.every(isOrderItem) &&
     typeof detail.totalItems === 'number' &&
     typeof detail.totalAmount === 'number'
+    && (detail.userSub === undefined || typeof detail.userSub === 'string')
   );
 }
 
@@ -88,6 +90,7 @@ export async function handler(event: SqsEvent) {
             totalItems: { N: String(detail.totalItems) },
             totalAmount: { N: String(detail.totalAmount) },
             status: { S: 'confirmed' },
+            ...(detail.userSub ? { userSub: { S: detail.userSub } } : {}),
             ...(detail.payment ? { payment: { S: JSON.stringify(detail.payment) } } : {}),
             items: {
               L: detail.items.map((item) => ({

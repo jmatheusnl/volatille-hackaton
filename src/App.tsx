@@ -7,23 +7,26 @@ import { ChatWidget } from './components/ChatWidget'
 import { ComoFiz } from './components/ComoFiz'
 import { Footer } from './components/Footer'
 import { Header } from './components/Header'
+import { LoginModal } from './components/LoginModal'
 import { Hero } from './components/Hero'
 import { ProductPage } from './components/ProductPage'
 import { ScrollToTop } from './components/ScrollToTop'
 import { useCart } from './hooks/useCart'
 import { useProducts } from './hooks/useProducts'
+import { AuthProvider } from './auth/AuthContext'
 
 function AppContent() {
   const location = useLocation()
   const { products, status } = useProducts()
   const cart = useCart(products)
   const [isCartOpen, setIsCartOpen] = useState(false)
+  const [isLoginOpen, setIsLoginOpen] = useState(false)
   const showCart = !location.pathname.startsWith('/como-fiz')
 
   return (
     <>
       <ScrollToTop />
-      <Header />
+      <Header onOpenLogin={() => setIsLoginOpen(true)} />
       <main>
         <Routes>
           <Route
@@ -63,11 +66,13 @@ function AppContent() {
           <CartModal
             isOpen={isCartOpen}
             onClose={() => setIsCartOpen(false)}
+            onRequireLogin={() => setIsLoginOpen(true)}
             cart={cart}
           />
           <ChatWidget />
         </>
       )}
+      <LoginModal isOpen={isLoginOpen} onClose={() => setIsLoginOpen(false)} />
       <Footer />
     </>
   )
@@ -75,9 +80,11 @@ function AppContent() {
 
 function App() {
   return (
-    <BrowserRouter basename={import.meta.env.BASE_URL}>
-      <AppContent />
-    </BrowserRouter>
+    <AuthProvider>
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
+        <AppContent />
+      </BrowserRouter>
+    </AuthProvider>
   )
 }
 

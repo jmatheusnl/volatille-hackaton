@@ -1,11 +1,17 @@
 import type React from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { scrollToSection } from '../utils/scrollToSection'
+import { useAuth } from '../auth/AuthContextState'
 import './Header.css'
 
-export function Header() {
+type HeaderProps = {
+  onOpenLogin: () => void
+}
+
+export function Header({ onOpenLogin }: HeaderProps) {
   const location = useLocation()
   const navigate = useNavigate()
+  const auth = useAuth()
 
   const isComoFiz = location.pathname.includes('/como-fiz')
 
@@ -54,6 +60,24 @@ export function Header() {
         >
           Como fiz
         </Link>
+        {auth.user ? (
+          <div className="site-header__user">
+            <span title={auth.user.email ?? auth.user.username}>
+              {auth.user.email ?? auth.user.username}
+            </span>
+            <button type="button" onClick={() => void auth.logout()}>
+              Sair
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="site-header__login-btn"
+            onClick={onOpenLogin}
+          >
+            Entrar
+          </button>
+        )}
       </nav>
     </header>
   )

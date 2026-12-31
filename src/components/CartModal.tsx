@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useAuth } from '../auth/AuthContextState'
 import type { UseCartResult } from '../hooks/useCart'
 import type { OrderPayload } from '../types/Order'
 import { formatPrice } from '../utils/formatPrice'
@@ -44,10 +45,17 @@ function isOrderPayload(value: unknown): value is OrderPayload {
 type CartModalProps = {
   isOpen: boolean
   onClose: () => void
+  onRequireLogin: () => void
   cart: UseCartResult
 }
 
-export function CartModal({ isOpen, onClose, cart }: CartModalProps) {
+export function CartModal({
+  isOpen,
+  onClose,
+  onRequireLogin,
+  cart,
+}: CartModalProps) {
+  const auth = useAuth()
   // Estado interno para alternar entre a visualização da sacola e a tela de confirmação
   const [isOrderConfirmed, setIsOrderConfirmed] = useState(false)
   // Armazena os dados do pedido recém-criado para exibição do resumo e do payload JSON
@@ -100,6 +108,10 @@ export function CartModal({ isOpen, onClose, cart }: CartModalProps) {
 
   const handleCheckout = async (payment: { method: 'pix' | 'card'; cardId?: string; installments?: number }) => {
     if (cart.items.length === 0 || isSubmitting) return
+    if (!auth.user) {
+      onRequireLogin()
+      return
+    }
 
     checkoutControllerRef.current?.abort()
     const controller = new AbortController()
@@ -110,15 +122,26 @@ export function CartModal({ isOpen, onClose, cart }: CartModalProps) {
 
     try {
       await cart.waitForSave()
+      const accessToken = await auth.getAccessToken()
 
-      const checkoutResponse = await fetch(`/api/basket/${cart.basketId}/checkout`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ payment }),
-        signal: controller.signal,
-      })
+      const checkoutResponse = await fetch(
+        `/api/basket/${cart.basketId}/checkout-auth`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ payment }),
+          signal: controller.signal,
+        },
+      )
 
       if (!checkoutResponse.ok) {
+        if (checkoutResponse.status === 401 || checkoutResponse.status === 403) {
+          onRequireLogin()
+          return
+        }
         throw new Error(`HTTP ${checkoutResponse.status}`)
       }
 
@@ -131,7 +154,8 @@ export function CartModal({ isOpen, onClose, cart }: CartModalProps) {
       cart.resetLocalCart()
 
       for (let attempt = 0; attempt < MAX_ORDER_POLL_ATTEMPTS; attempt += 1) {
-        const orderResponse = await fetch(`/api/orders/${orderId}`, {
+        const orderResponse = await fetch(`/api/orders/me/${orderId}`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
           signal: controller.signal,
         })
 
@@ -161,6 +185,10 @@ export function CartModal({ isOpen, onClose, cart }: CartModalProps) {
       )
     } catch (error: unknown) {
       if (error instanceof DOMException && error.name === 'AbortError') {
+        return
+      }
+      if (error instanceof Error && error.message === 'Sessão Cognito sem access token') {
+        onRequireLogin()
         return
       }
       setCheckoutError('Não foi possível finalizar a compra. Tente novamente.')
