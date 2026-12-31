@@ -49,6 +49,7 @@ function toOrder(item: Record<string, AttributeValue>) {
     totalItems: Number(item.totalItems?.N ?? '0'),
     totalAmount: Number(item.totalAmount?.N ?? '0'),
     status: 'confirmed' as const,
+    ...(item.payment?.S ? { payment: JSON.parse(item.payment.S) as unknown } : {}),
   };
 }
 

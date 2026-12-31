@@ -531,6 +531,73 @@
   color: #9b2c2c;
 }
 
+/* Etapa de pagamento */
+.payment__body { 
+  flex: 1; 
+  overflow-y: 
+  auto; padding: 1.25rem 1.5rem; 
+  display: flex; 
+  flex-direction: column; 
+  gap: 0.75rem; 
+}
+.payment__option { 
+  display: flex; 
+  align-items: center; 
+  gap: 0.6rem; 
+  padding: 0.75rem 0.9rem; 
+  background: #fff; border: 1px solid var(--line); font-size: 0.85rem; 
+  color: var(--navy); 
+}
+.payment__option input { 
+  accent-color: var(--navy); 
+}
+.payment__card { 
+  flex: 1; 
+  display: flex; 
+  align-items: center; 
+  gap: 0.6rem; 
+}
+.payment__card small { 
+  display: block; 
+  color: var(--muted); 
+}
+.payment__pix { 
+  padding: 0.75rem; 
+  background: var(--cream); 
+  border: 1px dashed var(--mist); 
+  font-size: 0.75rem; 
+  word-break: break-all; 
+}
+.payment__form { 
+  display: flex; 
+  flex-direction: 
+  column; gap: 0.75rem; 
+}
+.payment__row { 
+  display: grid; 
+  grid-template-columns: 1fr 1fr; 
+  gap: 0.75rem; 
+}
+.payment__field { 
+  display: flex; 
+  flex-direction: column; 
+  gap: 0.25rem; 
+  font-size: 0.75rem; 
+  color: var(--muted); 
+}
+.payment__field input, .payment__field select { 
+  width: 100%; 
+  padding: 0.6rem 0.7rem; 
+  border: 1px solid var(--mist); 
+  background: #fff; 
+  color: var(--navy); font-size: 1rem; 
+}
+
+.payment__field select {
+  font-family: inherit;
+  font-size: 0.85rem;
+}
+
 @keyframes modalFadeIn {
   from {
     opacity: 0;

@@ -3,6 +3,7 @@ import type { UseCartResult } from '../hooks/useCart'
 import type { OrderPayload } from '../types/Order'
 import { formatPrice } from '../utils/formatPrice'
 import { scrollToSection } from '../utils/scrollToSection'
+import { PaymentStep } from './PaymentStep'
 import './CartModal.css'
 
 const MAX_ORDER_POLL_ATTEMPTS = 15
@@ -54,12 +55,14 @@ export function CartModal({ isOpen, onClose, cart }: CartModalProps) {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [checkoutError, setCheckoutError] = useState<string | null>(null)
   const checkoutControllerRef = useRef<AbortController | null>(null)
+  const [isPaying, setIsPaying] = useState(false)
 
   const handleClose = useCallback(() => {
     checkoutControllerRef.current?.abort()
     setIsSubmitting(false)
     setIsOrderConfirmed(false)
     setCheckoutError(null)
+    setIsPaying(false)
     onClose()
   }, [onClose])
 
@@ -95,7 +98,7 @@ export function CartModal({ isOpen, onClose, cart }: CartModalProps) {
 
   if (!isOpen) return null
 
-  const handleCheckout = async () => {
+  const handleCheckout = async (payment: { method: 'pix' | 'card'; cardId?: string; installments?: number }) => {
     if (cart.items.length === 0 || isSubmitting) return
 
     checkoutControllerRef.current?.abort()
@@ -110,6 +113,8 @@ export function CartModal({ isOpen, onClose, cart }: CartModalProps) {
 
       const checkoutResponse = await fetch(`/api/basket/${cart.basketId}/checkout`, {
         method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ payment }),
         signal: controller.signal,
       })
 
@@ -179,7 +184,7 @@ export function CartModal({ isOpen, onClose, cart }: CartModalProps) {
       <aside className="cart-modal__panel">
         <header className="cart-modal__header">
           <h2 id="cart-modal-title" className="cart-modal__title">
-            {isOrderConfirmed ? 'Pedido Confirmado' : 'Sua Sacola'}
+            {isOrderConfirmed ? 'Pedido Confirmado' : isPaying ? 'Pagamento': 'Sua Sacola'}
           </h2>
           <button
             type="button"
@@ -300,7 +305,18 @@ export function CartModal({ isOpen, onClose, cart }: CartModalProps) {
                 Explorar catálogo
               </button>
             </div>
-          ) : (
+          ) : isPaying ? (
+            <PaymentStep
+              basketId={cart.basketId}
+              total={cart.totalPrice}
+              error={checkoutError}
+              onBack={() => {
+                setCheckoutError(null)
+                setIsPaying(false)
+              }}
+              onConfirm={handleCheckout}
+            />
+          )  : (
             <div className="cart-modal__content">
               <div className="cart-modal__toolbar">
                 <span className="cart-modal__toolbar-count">
@@ -419,7 +435,7 @@ export function CartModal({ isOpen, onClose, cart }: CartModalProps) {
                 <button
                   type="button"
                   className="cart-modal__primary-btn"
-                  onClick={handleCheckout}
+                  onClick={() => setIsPaying(true)}
                   disabled={isSubmitting}
                 >
                   {isSubmitting ? 'Processando...' : 'Finalizar compra'}
