@@ -80,28 +80,44 @@ export class BasketService extends Construct {
       },
     );
     httpApi.addRoutes({
-      path: '/api/basket/{id}/checkout-auth',
+      path: '/api/basket/me',
+      methods: [
+        apigwv2.HttpMethod.GET,
+        apigwv2.HttpMethod.PUT,
+        apigwv2.HttpMethod.DELETE,
+      ],
+      integration,
+      authorizer,
+    });
+    httpApi.addRoutes({
+      path: '/api/basket/me/merge',
       methods: [apigwv2.HttpMethod.POST],
       integration,
       authorizer,
     });
-
     httpApi.addRoutes({
-      path: '/api/basket/{id}/checkout',
+      path: '/api/basket/me/checkout-auth',
       methods: [apigwv2.HttpMethod.POST],
       integration,
+      authorizer,
     });
-
     httpApi.addRoutes({
-      path: '/api/basket/{id}/cards',
+      path: '/api/basket/me/cards',
       methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST],
       integration,
+      authorizer,
     });
-
     httpApi.addRoutes({
-      path: '/api/basket/{id}/cards/{cardId}',
+      path: '/api/basket/me/cards/{cardId}',
       methods: [apigwv2.HttpMethod.DELETE],
       integration,
+      authorizer,
+    });
+    httpApi.addRoutes({
+      path: '/api/basket/{id}/checkout-auth',
+      methods: [apigwv2.HttpMethod.POST],
+      integration,
+      authorizer,
     });
 
     this.httpApi = httpApi;
