@@ -92,6 +92,18 @@ export class BasketService extends Construct {
       integration,
     });
 
+    httpApi.addRoutes({
+      path: '/api/basket/{id}/cards',
+      methods: [apigwv2.HttpMethod.GET, apigwv2.HttpMethod.POST],
+      integration,
+    });
+
+    httpApi.addRoutes({
+      path: '/api/basket/{id}/cards/{cardId}',
+      methods: [apigwv2.HttpMethod.DELETE],
+      integration,
+    });
+
     this.httpApi = httpApi;
   }
 }

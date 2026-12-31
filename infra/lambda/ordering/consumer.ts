@@ -26,6 +26,7 @@ type CheckoutRequestedDetail = {
   totalItems: number;
   totalAmount: number;
   userSub?: string;
+  payment?: unknown;
 };
 
 function tableName(): string {
@@ -90,6 +91,7 @@ export async function handler(event: SqsEvent) {
             totalAmount: { N: String(detail.totalAmount) },
             status: { S: 'confirmed' },
             ...(detail.userSub ? { userSub: { S: detail.userSub } } : {}),
+            ...(detail.payment ? { payment: { S: JSON.stringify(detail.payment) } } : {}),
             items: {
               L: detail.items.map((item) => ({
                 M: {

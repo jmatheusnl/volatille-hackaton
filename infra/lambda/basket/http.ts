@@ -10,6 +10,7 @@ import { EventBridgeClient, PutEventsCommand } from '@aws-sdk/client-eventbridge
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { forbiddenOriginResponse, hasValidOriginHeader } from '../shared/origin-verify';
 import type { OriginHeadersEvent } from '../shared/origin-verify';
+import { handleCards, resolvePayment } from './payment';
 
 const dynamo = new DynamoDBClient({});
 const lambda = new LambdaClient({});
@@ -32,7 +33,7 @@ type CatalogProductSummary = {
 type HttpEvent = OriginHeadersEvent & {
   routeKey?: string;
   rawPath?: string;
-  pathParameters?: { id?: string };
+  pathParameters?: { id?: string; cardId?: string };
   body?: string | null;
   isBase64Encoded?: boolean;
   requestContext?: {
@@ -240,7 +241,12 @@ async function handleDelete(tableName: string, id: string) {
   return { statusCode: 204 };
 }
 
-async function handleCheckout(tableName: string, id: string, userSub?: string) {
+async function handleCheckout(
+  tableName: string,
+  id: string,
+  body: string,
+  userSub?: string,
+) {
   const result = await dynamo.send(
     new GetItemCommand({
       TableName: tableName,
@@ -253,6 +259,11 @@ async function handleCheckout(tableName: string, id: string, userSub?: string) {
 
   if (items.length === 0) {
     return json(400, { message: 'Sacola vazia' });
+  }
+
+  const payment = await resolvePayment(tableName, id, body);
+  if(!payment){
+    return json(400, {message: "Forma de pagamento inválida"})
   }
 
   const catalog = await fetchCatalogProducts(items.map((item) => item.productId));
@@ -279,11 +290,18 @@ async function handleCheckout(tableName: string, id: string, userSub?: string) {
     });
   }
 
+  //PARCELA MÍNIMA DE R$ 10, NO MÁXIMO 12X
+  const maxInstallments = Math.max(1, Math.min(12, Math.floor(Math.round(totalAmount * 100) / 1000)));
+  if ((payment.installments ?? 1) > maxInstallments) {
+    return json(400, { message: 'Número de parcelas inválido' });
+  }
+
   const orderId = randomUUID();
   const detail = {
     orderId,
     createdAt: new Date().toISOString(),
     currency: 'BRL',
+    payment,
     items: orderItems,
     totalItems,
     totalAmount: Number(totalAmount.toFixed(2)),
@@ -332,6 +350,13 @@ export async function handler(event: HttpEvent) {
   const isAuthCheckout =
     event.rawPath?.endsWith('/checkout-auth') ||
     event.routeKey?.endsWith('/checkout-auth');
+  const body = event.isBase64Encoded
+    ? Buffer.from(event.body ?? '', 'base64').toString('utf8')
+    : (event.body ?? '');
+
+  if(event.rawPath?.includes("/cards")){
+    return handleCards(tableName, id, method, body, event.pathParameters?.cardId);
+  }
 
   if (method === 'GET') {
     return handleGet(tableName, id);
@@ -342,19 +367,15 @@ export async function handler(event: HttpEvent) {
   if (method === 'DELETE') {
     return handleDelete(tableName, id);
   }
-  if (
-    method === 'POST' &&
-    (event.rawPath?.endsWith('/checkout') ||
-      event.routeKey?.endsWith('/checkout'))
-  ) {
-    return handleCheckout(tableName, id);
+  if (method === 'POST' && (event.rawPath?.endsWith('/checkout') || event.routeKey?.endsWith('/checkout'))) {
+    return handleCheckout(tableName, id, body);
   }
   if (method === 'POST' && isAuthCheckout) {
     const userSub = event.requestContext?.authorizer?.jwt?.claims?.sub;
     if (!userSub) {
       return json(401, { message: 'Autenticação inválida' });
     }
-    return handleCheckout(tableName, id, userSub);
+    return handleCheckout(tableName, id, body, userSub);
   }
 
   return json(405, { message: 'Método não permitido' });

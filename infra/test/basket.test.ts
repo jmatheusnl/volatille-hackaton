@@ -64,6 +64,7 @@ function catalogPayload(products: Record<string, { price: number; scent: string;
 function parseJsonBody(response: { statusCode: number; body?: string }) {
   return JSON.parse(response.body ?? '{}');
 }
+const PIX_BODY = JSON.stringify({ payment: { method: 'pix' } });
 
 describe('Basket HTTP Lambda', () => {
   beforeEach(() => {
@@ -176,7 +177,7 @@ describe('Basket HTTP Lambda', () => {
       });
 
       const response = await handler(
-        makeEvent('POST', { rawPath: `/api/basket/${VALID_BASKET_ID}/checkout` }),
+        makeEvent('POST', { rawPath: `/api/basket/${VALID_BASKET_ID}/checkout`, body: PIX_BODY }),
       );
 
       expect(response.statusCode).toBe(400);
@@ -208,7 +209,7 @@ describe('Basket HTTP Lambda', () => {
       mockEventBridgeSend.mockResolvedValueOnce({ FailedEntryCount: 0 });
 
       const response = await handler(
-        makeEvent('POST', { rawPath: `/api/basket/${VALID_BASKET_ID}/checkout` }),
+        makeEvent('POST', { rawPath: `/api/basket/${VALID_BASKET_ID}/checkout`, body: PIX_BODY }),
       );
 
       expect(response.statusCode).toBe(202);
@@ -267,7 +268,7 @@ describe('Basket HTTP Lambda', () => {
       mockEventBridgeSend.mockResolvedValueOnce({ FailedEntryCount: 1 });
 
       const response = await handler(
-        makeEvent('POST', { rawPath: `/api/basket/${VALID_BASKET_ID}/checkout` }),
+        makeEvent('POST', { rawPath: `/api/basket/${VALID_BASKET_ID}/checkout`, body: PIX_BODY }),
       );
 
       expect(response.statusCode).toBe(502);

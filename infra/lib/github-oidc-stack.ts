@@ -12,13 +12,9 @@ export class GithubOidcStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: GithubOidcStackProps) {
     super(scope, id, props);
 
-    const existingProviderArn = this.node.tryGetContext('oidcProviderArn') as string | undefined;
-
-    if (!existingProviderArn) {
-      throw new Error(
-        'Informe o ARN do provedor OIDC existente usando -c oidcProviderArn=...',
-      );
-    }
+    const existingProviderArn =
+      (this.node.tryGetContext('oidcProviderArn') as string | undefined) ??
+      `arn:aws:iam::${this.account}:oidc-provider/token.actions.githubusercontent.com`;
 
     const provider = iam.OpenIdConnectProvider.fromOpenIdConnectProviderArn(
       this,
@@ -33,8 +29,7 @@ export class GithubOidcStack extends cdk.Stack {
           StringEquals: {
             'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
             'token.actions.githubusercontent.com:sub':
-              `repo:jmatheusnl@145486576/${props.repository}@${props.repositoryId}:ref:refs/heads/${props.branch}`,
-          },
+              `repo:jmatheusnl@145486576/${props.repository.split('/')[1]}@${props.repositoryId}:ref:refs/heads/${props.branch}`,          },
         },
       ),
       description: `Role OIDC para deploy do ${props.repository} na branch ${props.branch}`,
