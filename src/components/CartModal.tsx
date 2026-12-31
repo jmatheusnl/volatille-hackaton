@@ -335,7 +335,6 @@ export function CartModal({
             </div>
           ) : isPaying ? (
             <PaymentStep
-              basketId={cart.basketId}
               total={cart.totalPrice}
               error={checkoutError}
               onBack={() => {
@@ -343,6 +342,8 @@ export function CartModal({
                 setIsPaying(false)
               }}
               onConfirm={handleCheckout}
+              isAuthenticated={auth.user !== null}
+              onRequireLogin={onRequireLogin}
             />
           )  : (
             <div className="cart-modal__content">
@@ -458,6 +459,18 @@ export function CartModal({
                   <p className="cart-modal__error" role="alert">
                     {checkoutError}
                   </p>
+                )}
+                {cart.error && (
+                  <div className="cart-modal__error" role="alert">
+                    <p>{cart.error}</p>
+                    <button
+                      type="button"
+                      className="cart-modal__clear-btn"
+                      onClick={() => void cart.retryMerge()}
+                    >
+                      Tentar unir novamente
+                    </button>
+                  </div>
                 )}
 
                 <button

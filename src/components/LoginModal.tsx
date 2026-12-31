@@ -258,7 +258,7 @@ export function LoginModal({ isOpen, onClose }: LoginModalProps) {
             {mode === 'login'
               ? 'Entre para guardar sua experiência e finalizar sua compra com cuidado.'
               : mode === 'signup'
-                ? 'Crie sua conta para acompanhar seus pedidos e voltar aos aromas que acolhem.'
+                ? 'Crie sua conta para acompanhar seus pedidos.'
                 : mode === 'confirm'
                   ? 'Digite o código enviado ao seu e-mail para confirmar o cadastro.'
                   : mode === 'reset'

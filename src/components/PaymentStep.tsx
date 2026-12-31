@@ -11,11 +11,12 @@ type PaymentStepProps = {
     error: string | null
     onBack: () => void
     onConfirm: (payment: { method: 'pix' | 'card'; cardId?: string; installments?: number }) => void
-    basketId: string
+    isAuthenticated: boolean
+    onRequireLogin: () => void
 }
 
-export function PaymentStep({ basketId, total, error, onBack, onConfirm }: PaymentStepProps) {
-    const { cards, cardsError, addCard, removeCard } = useSavedCards(basketId)
+export function PaymentStep({ total, error, onBack, onConfirm, isAuthenticated, onRequireLogin }: PaymentStepProps) {
+    const { cards, cardsError, addCard, removeCard } = useSavedCards(isAuthenticated)
     const [method, setMethod] = useState<'pix' | 'card'>('pix')
     const [selectedId, setSelectedId] = useState<string | null>(null)
     const [isAdding, setIsAdding] = useState(false)
@@ -27,6 +28,14 @@ export function PaymentStep({ basketId, total, error, onBack, onConfirm }: Payme
 
     const selected = cards.find((card) => card.id === selectedId) ?? cards[0]
     const showForm = method === 'card' && (isAdding || cards.length === 0)
+
+    const handleMethodChange = (option: 'pix' | 'card') => {
+        if (option === 'card' && !isAuthenticated) {
+            onRequireLogin()
+            return
+        }
+        setMethod(option)
+    }
 
     const copyPix = async () => {
         try {
@@ -54,7 +63,7 @@ export function PaymentStep({ basketId, total, error, onBack, onConfirm }: Payme
                 type="radio"
                 name="payment-method"
                 checked={method === option}
-                onChange={() => setMethod(option)}
+                onChange={() => handleMethodChange(option)}
                 />
                 {option === 'pix' ? 'Pix' : 'Cartão de crédito'}
             </label>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useAuth } from '../auth/AuthContextState'
 import type { CartItem } from '../types/Cart'
 import type { Product } from '../types/Product'
 
@@ -11,10 +12,7 @@ type BasketEntry = {
 }
 
 function isBasketEntry(value: unknown): value is BasketEntry {
-  if (typeof value !== 'object' || value === null) {
-    return false
-  }
-
+  if (typeof value !== 'object' || value === null) return false
   const candidate = value as Record<string, unknown>
   return (
     typeof candidate.productId === 'string' &&
@@ -25,32 +23,39 @@ function isBasketEntry(value: unknown): value is BasketEntry {
   )
 }
 
-function getOrCreateBasketId(): string {
+function createAnonymousId(): string {
+  return crypto.randomUUID()
+}
+
+function getOrCreateAnonymousId(): string {
   try {
     const existing = localStorage.getItem(BASKET_ID_KEY)
-    if (existing && UUID_RE.test(existing)) {
-      return existing
-    }
-
-    const created = crypto.randomUUID()
+    if (existing && UUID_RE.test(existing)) return existing
+    const created = createAnonymousId()
     localStorage.setItem(BASKET_ID_KEY, created)
     return created
   } catch {
-    return crypto.randomUUID()
+    return createAnonymousId()
   }
+}
+
+function createNewAnonymousId(): string {
+  const created = createAnonymousId()
+  try {
+    localStorage.setItem(BASKET_ID_KEY, created)
+  } catch {
+    // O visitante continua usando a sacola em memória se o localStorage estiver indisponível.
+  }
+  return created
 }
 
 function mergeEntries(loaded: BasketEntry[], pending: BasketEntry[]): BasketEntry[] {
   if (pending.length === 0) return loaded
-
   const merged = new Map<string, number>()
-  for (const item of loaded) {
-    merged.set(item.productId, item.quantity)
-  }
+  for (const item of loaded) merged.set(item.productId, item.quantity)
   for (const item of pending) {
     merged.set(item.productId, (merged.get(item.productId) ?? 0) + item.quantity)
   }
-
   return Array.from(merged, ([productId, quantity]) => ({ productId, quantity }))
 }
 
@@ -60,16 +65,21 @@ export type UseCartResult = {
   totalItems: number
   totalPrice: number
   isEmpty: boolean
+  error: string | null
   addToCart: (product: Product) => void
   updateQuantity: (productId: string, delta: number) => void
   removeFromCart: (productId: string) => void
   clearCart: () => void
   resetLocalCart: () => void
   waitForSave: () => Promise<void>
+  retryMerge: () => Promise<void>
 }
 
 export function useCart(products: Product[]): UseCartResult {
-  const [basketId] = useState<string>(getOrCreateBasketId)
+  const auth = useAuth()
+  const initialAnonymousId = useMemo(() => getOrCreateAnonymousId(), [])
+  const anonymousIdRef = useRef(initialAnonymousId)
+  const [basketId, setBasketId] = useState(initialAnonymousId)
   const [entries, setEntries] = useState<BasketEntry[]>([])
   const entriesRef = useRef<BasketEntry[]>([])
   const isLoadedRef = useRef(false)
@@ -77,6 +87,11 @@ export function useCart(products: Product[]): UseCartResult {
   const saveControllerRef = useRef<AbortController | null>(null)
   const pendingSaveRef = useRef<Promise<void> | null>(null)
   const lastSaveFailedRef = useRef(false)
+  const accountModeRef = useRef(false)
+  const mergePromiseRef = useRef<Promise<void> | null>(null)
+  const lastMergedUserRef = useRef<string | null>(null)
+  const previousUserRef = useRef(auth.user)
+  const [error, setError] = useState<string | null>(null)
 
   const persistEntries = useCallback(
     (nextEntries: BasketEntry[]): Promise<void> => {
@@ -85,123 +100,216 @@ export function useCart(products: Product[]): UseCartResult {
       saveControllerRef.current = controller
       lastSaveFailedRef.current = false
 
-      const promise = (
-        nextEntries.length === 0
-          ? fetch(`/api/basket/${basketId}`, {
+      const request = async (): Promise<Response> => {
+        if (accountModeRef.current) {
+          const token = await auth.getAccessToken()
+          return fetch('/api/basket/me', {
+            method: nextEntries.length === 0 ? 'DELETE' : 'PUT',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              ...(nextEntries.length > 0
+                ? { 'content-type': 'application/json' }
+                : {}),
+            },
+            ...(nextEntries.length > 0
+              ? { body: JSON.stringify({ items: nextEntries }) }
+              : {}),
+            signal: controller.signal,
+          })
+        }
+
+        return nextEntries.length === 0
+          ? fetch(`/api/basket/${anonymousIdRef.current}`, {
               method: 'DELETE',
               signal: controller.signal,
             })
-          : fetch(`/api/basket/${basketId}`, {
+          : fetch(`/api/basket/${anonymousIdRef.current}`, {
               method: 'PUT',
               headers: { 'content-type': 'application/json' },
               body: JSON.stringify({ items: nextEntries }),
               signal: controller.signal,
             })
-      )
+      }
+
+      const promise = request()
         .then((response) => {
-          if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`)
-          }
+          if (!response.ok) throw new Error(`HTTP ${response.status}`)
           if (pendingSaveRef.current === promise) {
             lastSaveFailedRef.current = false
           }
         })
-        .catch((error: unknown) => {
-          if (error instanceof DOMException && error.name === 'AbortError') {
+        .catch((caught: unknown) => {
+          if (caught instanceof DOMException && caught.name === 'AbortError') {
             return
           }
           if (pendingSaveRef.current === promise) {
             lastSaveFailedRef.current = true
           }
-          console.error('Erro ao salvar sacola:', error)
-          throw error
+          console.error('Erro ao salvar sacola:', caught)
+          throw caught
         })
 
-      // Evita unhandled rejection quando nenhuma chamada aguarda o retorno
       promise.catch(() => {})
       pendingSaveRef.current = promise
       return promise
     },
-    [basketId],
+    [auth],
   )
 
-  useEffect(() => {
-    const controller = new AbortController()
-
-    const loadPromise = fetch(`/api/basket/${basketId}`, { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`)
+  const loadBasket = useCallback(
+    async (account: boolean, anonymousId: string): Promise<void> => {
+      const controller = new AbortController()
+      const request = async (): Promise<Response> => {
+        if (account) {
+          const token = await auth.getAccessToken()
+          return fetch('/api/basket/me', {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal,
+          })
         }
-        return (await response.json()) as unknown
-      })
-      .then((data) => {
-        if (
-          typeof data !== 'object' ||
-          data === null ||
-          !('items' in data) ||
-          !Array.isArray(data.items) ||
-          !data.items.every(isBasketEntry)
-        ) {
-          throw new Error('Sacola em formato inesperado')
-        }
+        return fetch(`/api/basket/${anonymousId}`, {
+          signal: controller.signal,
+        })
+      }
 
-        const pending = entriesRef.current
-        const nextEntries = mergeEntries(data.items, pending)
-        isLoadedRef.current = true
-        entriesRef.current = nextEntries
-        setEntries(nextEntries)
+      const loadPromise = request()
+        .then(async (response) => {
+          if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          return (await response.json()) as unknown
+        })
+        .then((data) => {
+          if (
+            typeof data !== 'object' ||
+            data === null ||
+            !('items' in data) ||
+            !Array.isArray(data.items) ||
+            !data.items.every(isBasketEntry)
+          ) {
+            throw new Error('Sacola em formato inesperado')
+          }
 
-        // Só persiste após carregar se o usuário já tiver alterado a sacola durante o carregamento
-        if (pending.length > 0) {
-          persistEntries(nextEntries)
-        }
-      })
-      .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === 'AbortError') {
-          return
-        }
-        // Sem carregar, não salva: evita sobrescrever a sacola do servidor
-        console.error('Erro ao carregar sacola:', error)
-        throw error
-      })
+          const pending = entriesRef.current
+          const nextEntries = account
+            ? data.items
+            : mergeEntries(data.items, pending)
+          isLoadedRef.current = true
+          entriesRef.current = nextEntries
+          setEntries(nextEntries)
+          if (!account && pending.length > 0) {
+            persistEntries(nextEntries)
+          }
+        })
+        .catch((caught: unknown) => {
+          if (caught instanceof DOMException && caught.name === 'AbortError') {
+            return
+          }
+          console.error('Erro ao carregar sacola:', caught)
+          throw caught
+        })
 
-    loadPromise.catch(() => {})
-    loadPromiseRef.current = loadPromise
-
-    return () => {
-      controller.abort()
-    }
-  }, [basketId, persistEntries])
+      loadPromise.catch(() => {})
+      loadPromiseRef.current = loadPromise
+      await loadPromise
+    },
+    [auth, persistEntries],
+  )
 
   const waitForSave = useCallback(async () => {
-    if (loadPromiseRef.current) {
-      await loadPromiseRef.current
-    }
-
-    if (lastSaveFailedRef.current) {
-      await persistEntries(entriesRef.current)
-    }
-
+    if (loadPromiseRef.current) await loadPromiseRef.current
+    if (lastSaveFailedRef.current) await persistEntries(entriesRef.current)
     while (pendingSaveRef.current) {
       const current = pendingSaveRef.current
       try {
         await current
       } finally {
-        if (pendingSaveRef.current === current) {
-          pendingSaveRef.current = null
-        }
+        if (pendingSaveRef.current === current) pendingSaveRef.current = null
       }
     }
   }, [persistEntries])
+
+  const mergeAnonymous = useCallback(async () => {
+    if (!auth.user) return
+    const mergeKey = auth.user.username
+    if (lastMergedUserRef.current === mergeKey && accountModeRef.current) return
+    if (mergePromiseRef.current) {
+      await mergePromiseRef.current
+      return
+    }
+
+    const promise = (async () => {
+      setError(null)
+      await waitForSave()
+      const token = await auth.getAccessToken()
+      const response = await fetch('/api/basket/me/merge', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          anonymousBasketId: anonymousIdRef.current,
+        }),
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+
+      accountModeRef.current = true
+      setBasketId('me')
+      lastMergedUserRef.current = mergeKey
+      await loadBasket(true, anonymousIdRef.current)
+    })()
+      .catch((caught: unknown) => {
+        setError(
+          caught instanceof Error && caught.message.startsWith('HTTP ')
+            ? 'Não foi possível unir sua sacola. Tente novamente.'
+            : 'Não foi possível unir sua sacola. Confira sua conexão.',
+        )
+        throw caught
+      })
+
+    mergePromiseRef.current = promise
+    try {
+      await promise
+    } finally {
+      if (mergePromiseRef.current === promise) mergePromiseRef.current = null
+    }
+  }, [auth, loadBasket, waitForSave])
+
+  const switchToAnonymous = useCallback(async (createNew: boolean) => {
+    const created = createNew
+      ? createNewAnonymousId()
+      : initialAnonymousId
+    anonymousIdRef.current = created
+    accountModeRef.current = false
+    lastMergedUserRef.current = null
+    entriesRef.current = []
+    setEntries([])
+    setBasketId(created)
+    setError(null)
+    await loadBasket(false, created)
+  }, [initialAnonymousId, loadBasket])
+
+  useEffect(() => {
+    if (auth.isLoading) return
+    if (auth.user) {
+      previousUserRef.current = auth.user
+      void mergeAnonymous().catch(() => {})
+    } else {
+      const createNew = previousUserRef.current !== null
+      previousUserRef.current = null
+      void switchToAnonymous(createNew).catch(() => {})
+    }
+  }, [auth.isLoading, auth.user, mergeAnonymous, switchToAnonymous])
+
+  const retryMerge = useCallback(async () => {
+    lastMergedUserRef.current = null
+    await mergeAnonymous()
+  }, [mergeAnonymous])
 
   const commitEntries = useCallback(
     (nextEntries: BasketEntry[]) => {
       entriesRef.current = nextEntries
       setEntries(nextEntries)
-      if (isLoadedRef.current) {
-        persistEntries(nextEntries)
-      }
+      if (isLoadedRef.current) persistEntries(nextEntries)
     },
     [persistEntries],
   )
@@ -210,7 +318,6 @@ export function useCart(products: Product[]): UseCartResult {
     (product: Product) => {
       const prev = entriesRef.current
       const existingIndex = prev.findIndex((item) => item.productId === product.id)
-
       const nextEntries =
         existingIndex >= 0
           ? prev.map((item, index) =>
@@ -219,7 +326,6 @@ export function useCart(products: Product[]): UseCartResult {
                 : item,
             )
           : [...prev, { productId: product.id, quantity: 1 }]
-
       commitEntries(nextEntries)
     },
     [commitEntries],
@@ -234,7 +340,6 @@ export function useCart(products: Product[]): UseCartResult {
           return newQuantity > 0 ? { ...item, quantity: newQuantity } : null
         })
         .filter((item): item is BasketEntry => item !== null)
-
       commitEntries(nextEntries)
     },
     [commitEntries],
@@ -242,10 +347,9 @@ export function useCart(products: Product[]): UseCartResult {
 
   const removeFromCart = useCallback(
     (productId: string) => {
-      const nextEntries = entriesRef.current.filter(
-        (item) => item.productId !== productId,
+      commitEntries(
+        entriesRef.current.filter((item) => item.productId !== productId),
       )
-      commitEntries(nextEntries)
     },
     [commitEntries],
   )
@@ -286,19 +390,19 @@ export function useCart(products: Product[]): UseCartResult {
     [items],
   )
 
-  const isEmpty = items.length === 0
-
   return {
     basketId,
     items,
     totalItems,
     totalPrice,
-    isEmpty,
+    isEmpty: items.length === 0,
+    error,
     addToCart,
     updateQuantity,
     removeFromCart,
     clearCart,
     resetLocalCart,
     waitForSave,
+    retryMerge,
   }
 }
