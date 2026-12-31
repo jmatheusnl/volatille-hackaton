@@ -13,4 +13,4 @@ Allow: /
 User-agent: *
 Allow: /
 
-Sitemap: https://d3rcanwvhy5dbx.cloudfront.net/sitemap.xml
+Sitemap: https://d3ty8goo33x35u.cloudfront.net/sitemap.xml

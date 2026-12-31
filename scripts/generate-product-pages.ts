@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { Product } from '../src/types/Product.ts'
 
-const DEFAULT_SITE_URL = 'https://d3rcanwvhy5dbx.cloudfront.net'
+const DEFAULT_SITE_URL = 'https://d3ty8goo33x35u.cloudfront.net'
 
 function getSiteUrl(): string {
   const configured = process.env.SITE_URL?.trim() || DEFAULT_SITE_URL

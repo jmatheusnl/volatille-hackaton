@@ -26,7 +26,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'https://d3rcanwvhy5dbx.cloudfront.net',
+        target: 'https://d3ty8goo33x35u.cloudfront.net',
         changeOrigin: true,
         secure: true,
       },
