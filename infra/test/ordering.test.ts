@@ -13,13 +13,14 @@ jest.mock('@aws-sdk/client-dynamodb', () => {
 import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import { handler } from '../lambda/ordering/consumer';
 
-function makeCheckoutDetail(orderId: string) {
+function makeCheckoutDetail(orderId: string, userSub?: string) {
   return {
     orderId,
     createdAt: '2026-01-01T12:00:00.000Z',
     currency: 'BRL',
     totalItems: 2,
     totalAmount: 179.8,
+    ...(userSub ? { userSub } : {}),
     items: [
       {
         productId: 'lavanda-100',
@@ -60,6 +61,22 @@ describe('Ordering Consumer Lambda', () => {
     expect(putCmd.input.Item.orderId.S).toBe('order-1');
     expect(putCmd.input.Item.status.S).toBe('confirmed');
     expect(putCmd.input.Item.totalAmount.N).toBe('179.8');
+  });
+
+  test('grava userSub do dono em pedido autenticado', async () => {
+    mockDynamoSend.mockResolvedValueOnce({});
+
+    await handler({
+      Records: [
+        makeSqsRecord(
+          'msg-auth',
+          makeCheckoutDetail('order-auth', 'sub-a'),
+        ),
+      ],
+    });
+
+    const putCmd = mockDynamoSend.mock.calls[0][0];
+    expect(putCmd.input.Item.userSub.S).toBe('sub-a');
   });
 
   test('consumidor é idempotente ao receber pedido duplicado (ConditionalCheckFailedException)', async () => {
