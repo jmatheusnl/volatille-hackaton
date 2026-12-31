@@ -38,6 +38,42 @@ describe('InfraStack', () => {
     template.resourceCountIs('AWS::ApiGatewayV2::Api', 4);
   });
 
+  test('remove rotas públicas antigas e cria rotas account-only protegidas', () => {
+    const removedRouteKeys = [
+      'POST /api/basket/{id}/checkout',
+      'GET /api/orders/{id}',
+      'GET /api/basket/{id}/cards',
+      'POST /api/basket/{id}/cards',
+      'DELETE /api/basket/{id}/cards/{cardId}',
+    ];
+
+    for (const routeKey of removedRouteKeys) {
+      const routes = template.findResources('AWS::ApiGatewayV2::Route', {
+        Properties: { RouteKey: routeKey },
+      });
+      expect(Object.keys(routes)).toHaveLength(0);
+    }
+
+    const accountRouteKeys = [
+      'GET /api/basket/me',
+      'PUT /api/basket/me',
+      'DELETE /api/basket/me',
+      'POST /api/basket/me/merge',
+      'POST /api/basket/me/checkout-auth',
+      'GET /api/basket/me/cards',
+      'POST /api/basket/me/cards',
+      'DELETE /api/basket/me/cards/{cardId}',
+      'GET /api/orders/me/{id}',
+    ];
+
+    for (const routeKey of accountRouteKeys) {
+      template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
+        RouteKey: routeKey,
+        AuthorizationType: 'JWT',
+      });
+    }
+  });
+
   test('configura EventBus, regra CheckoutRequested e fila SQS com DLQ', () => {
     template.resourceCountIs('AWS::Events::EventBus', 1);
 

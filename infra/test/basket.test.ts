@@ -44,14 +44,27 @@ function makeEvent(
     body?: string | null;
     rawPath?: string;
     headers?: Record<string, string | undefined>;
+    sub?: string;
+    account?: boolean;
   } = {},
 ) {
   return {
     headers: options.headers ?? { 'x-origin-verify': ORIGIN_SECRET },
-    pathParameters: { id: options.id ?? VALID_BASKET_ID },
+    pathParameters: options.account
+      ? undefined
+      : { id: options.id ?? VALID_BASKET_ID },
     body: options.body ?? null,
     rawPath: options.rawPath ?? `/api/basket/${options.id ?? VALID_BASKET_ID}`,
-    requestContext: { http: { method } },
+    requestContext: {
+      http: { method },
+      ...(options.sub
+        ? {
+            authorizer: {
+              jwt: { claims: { sub: options.sub } },
+            },
+          }
+        : {}),
+    },
   };
 }
 
@@ -177,7 +190,11 @@ describe('Basket HTTP Lambda', () => {
       });
 
       const response = await handler(
-        makeEvent('POST', { rawPath: `/api/basket/${VALID_BASKET_ID}/checkout`, body: PIX_BODY }),
+        makeEvent('POST', {
+          rawPath: `/api/basket/${VALID_BASKET_ID}/checkout-auth`,
+          body: PIX_BODY,
+          sub: 'sub-a',
+        }),
       );
 
       expect(response.statusCode).toBe(400);
@@ -209,7 +226,11 @@ describe('Basket HTTP Lambda', () => {
       mockEventBridgeSend.mockResolvedValueOnce({ FailedEntryCount: 0 });
 
       const response = await handler(
-        makeEvent('POST', { rawPath: `/api/basket/${VALID_BASKET_ID}/checkout`, body: PIX_BODY }),
+        makeEvent('POST', {
+          rawPath: `/api/basket/${VALID_BASKET_ID}/checkout-auth`,
+          body: PIX_BODY,
+          sub: 'sub-a',
+        }),
       );
 
       expect(response.statusCode).toBe(202);
@@ -227,6 +248,7 @@ describe('Basket HTTP Lambda', () => {
       expect(detail.currency).toBe('BRL');
       expect(detail.totalItems).toBe(3);
       expect(detail.totalAmount).toBe(329.3);
+      expect(detail.userSub).toBe('sub-a');
       expect(detail.items).toEqual([
         {
           productId: 'lavanda-100',
@@ -268,12 +290,202 @@ describe('Basket HTTP Lambda', () => {
       mockEventBridgeSend.mockResolvedValueOnce({ FailedEntryCount: 1 });
 
       const response = await handler(
-        makeEvent('POST', { rawPath: `/api/basket/${VALID_BASKET_ID}/checkout`, body: PIX_BODY }),
+        makeEvent('POST', {
+          rawPath: `/api/basket/${VALID_BASKET_ID}/checkout-auth`,
+          body: PIX_BODY,
+          sub: 'sub-a',
+        }),
       );
 
       expect(response.statusCode).toBe(502);
       // Apenas o GetItem inicial deve ter sido chamado; DeleteItem não pode ocorrer
       expect(mockDynamoSend).toHaveBeenCalledTimes(1);
+    });
+
+    describe('sacola da conta e merge', () => {
+      test('merge soma item repetido e grava mergedFrom', async () => {
+        mockDynamoSend
+          .mockResolvedValueOnce({
+            Item: {
+              id: { S: 'account#sub-a' },
+              items: {
+                L: [
+                  {
+                    M: {
+                      productId: { S: 'lavanda-100' },
+                      quantity: { N: '2' },
+                    },
+                  },
+                ],
+              },
+              mergedFrom: { L: [] },
+              expiresAt: { N: String(Math.floor(Date.now() / 1000) + 3600) },
+            },
+          })
+          .mockResolvedValueOnce({
+            Item: {
+              id: { S: VALID_BASKET_ID },
+              items: {
+                L: [
+                  {
+                    M: {
+                      productId: { S: 'lavanda-100' },
+                      quantity: { N: '1' },
+                    },
+                  },
+                ],
+              },
+              expiresAt: { N: String(Math.floor(Date.now() / 1000) + 3600) },
+            },
+          })
+          .mockResolvedValueOnce({})
+          .mockResolvedValueOnce({});
+        mockLambdaSend.mockResolvedValueOnce(
+          catalogPayload({
+            'lavanda-100': { price: 89.9, scent: 'Lavanda', size: '100ml' },
+          }),
+        );
+
+        const response = await handler(
+          makeEvent('POST', {
+            account: true,
+            sub: 'sub-a',
+            rawPath: '/api/basket/me/merge',
+            body: JSON.stringify({ anonymousBasketId: VALID_BASKET_ID }),
+          }),
+        );
+
+        expect(response.statusCode).toBe(200);
+        expect(parseJsonBody(response).items).toEqual([
+          { productId: 'lavanda-100', quantity: 3 },
+        ]);
+        const putCmd = mockDynamoSend.mock.calls[2][0];
+        expect(putCmd.input.Item.id.S).toBe('account#sub-a');
+        expect(putCmd.input.Item.items.L[0].M.quantity.N).toBe('3');
+        expect(putCmd.input.Item.mergedFrom.L[0].S).toBe(VALID_BASKET_ID);
+        expect(mockDynamoSend.mock.calls[3][0].input.Key.id.S).toBe(
+          VALID_BASKET_ID,
+        );
+      });
+
+      test('merge idempotente não soma duas vezes quando mergedFrom já contém a sacola', async () => {
+        mockDynamoSend
+          .mockResolvedValueOnce({
+            Item: {
+              id: { S: 'account#sub-a' },
+              items: {
+                L: [
+                  {
+                    M: {
+                      productId: { S: 'lavanda-100' },
+                      quantity: { N: '3' },
+                    },
+                  },
+                ],
+              },
+              mergedFrom: { L: [{ S: VALID_BASKET_ID }] },
+              expiresAt: { N: String(Math.floor(Date.now() / 1000) + 3600) },
+            },
+          })
+          .mockResolvedValueOnce({
+            Item: {
+              id: { S: VALID_BASKET_ID },
+              items: {
+                L: [
+                  {
+                    M: {
+                      productId: { S: 'lavanda-100' },
+                      quantity: { N: '1' },
+                    },
+                  },
+                ],
+              },
+              expiresAt: { N: String(Math.floor(Date.now() / 1000) + 3600) },
+            },
+          })
+          .mockResolvedValueOnce({});
+
+        const response = await handler(
+          makeEvent('POST', {
+            account: true,
+            sub: 'sub-a',
+            rawPath: '/api/basket/me/merge',
+            body: JSON.stringify({ anonymousBasketId: VALID_BASKET_ID }),
+          }),
+        );
+
+        expect(response.statusCode).toBe(200);
+        expect(parseJsonBody(response).items).toEqual([
+          { productId: 'lavanda-100', quantity: 3 },
+        ]);
+        expect(mockDynamoSend).toHaveBeenCalledTimes(3);
+        expect(mockDynamoSend.mock.calls.some(([cmd]) => cmd.constructor.name === 'PutItemCommand')).toBe(false);
+      });
+
+      test('token de outro usuário lê apenas account#sub-b', async () => {
+        mockDynamoSend.mockResolvedValueOnce({});
+
+        const response = await handler(
+          makeEvent('GET', {
+            account: true,
+            sub: 'sub-b',
+            rawPath: '/api/basket/me',
+          }),
+        );
+
+        expect(response.statusCode).toBe(200);
+        expect(parseJsonBody(response).items).toEqual([]);
+        expect(mockDynamoSend.mock.calls[0][0].input.Key.id.S).toBe(
+          'account#sub-b',
+        );
+      });
+
+      test('cartão da conta só é acessível pelo sub dono', async () => {
+        mockDynamoSend
+          .mockResolvedValueOnce({
+            Item: {
+              id: { S: 'cards#account#sub-a' },
+              cards: {
+                S: JSON.stringify([
+                  {
+                    id: 'card-a',
+                    brand: 'Visa',
+                    last4: '1111',
+                    holder: 'Cliente A',
+                    expiry: '12/30',
+                  },
+                ]),
+              },
+            },
+          })
+          .mockResolvedValueOnce({});
+
+        const ownerResponse = await handler(
+          makeEvent('GET', {
+            account: true,
+            sub: 'sub-a',
+            rawPath: '/api/basket/me/cards',
+          }),
+        );
+        const otherResponse = await handler(
+          makeEvent('GET', {
+            account: true,
+            sub: 'sub-b',
+            rawPath: '/api/basket/me/cards',
+          }),
+        );
+
+        expect(ownerResponse.statusCode).toBe(200);
+        expect(parseJsonBody(ownerResponse).cards[0].id).toBe('card-a');
+        expect(otherResponse.statusCode).toBe(200);
+        expect(parseJsonBody(otherResponse).cards).toEqual([]);
+        expect(mockDynamoSend.mock.calls[0][0].input.Key.id.S).toBe(
+          'cards#account#sub-a',
+        );
+        expect(mockDynamoSend.mock.calls[1][0].input.Key.id.S).toBe(
+          'cards#account#sub-b',
+        );
+      });
     });
   });
 });

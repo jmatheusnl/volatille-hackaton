@@ -102,11 +102,6 @@ export class OrderingService extends Construct {
       scopePermissionToRoute: false,
     });
 
-    httpApi.addRoutes({
-      path: '/api/orders/{id}',
-      methods: [apigwv2.HttpMethod.GET],
-      integration,
-    });
     const authorizer = new HttpJwtAuthorizer(
       'CognitoAuthorizer',
       `https://cognito-idp.${cdk.Aws.REGION}.amazonaws.com/${props.userPool.userPoolId}`,

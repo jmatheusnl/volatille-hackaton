@@ -69,4 +69,27 @@ describe('Validação de cabeçalho secreto de origem', () => {
     expect(response.statusCode).toBe(404);
     expect(mockDynamoSend).toHaveBeenCalledTimes(1);
   });
+
+  test('pedido account-only retorna 404 para token de outro usuário', async () => {
+    mockDynamoSend.mockResolvedValueOnce({
+      Item: {
+        orderId: { S: 'order-1' },
+        userSub: { S: 'sub-a' },
+      },
+    });
+
+    const response = await orderingHandler({
+      headers: { 'x-origin-verify': ORIGIN_SECRET },
+      pathParameters: { id: 'order-1' },
+      rawPath: '/api/orders/me/order-1',
+      requestContext: {
+        authorizer: {
+          jwt: { claims: { sub: 'sub-b' } },
+        },
+      },
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(mockDynamoSend).toHaveBeenCalledTimes(1);
+  });
 });

@@ -129,6 +129,33 @@ function toBasketItems(attribute: AttributeValue | undefined): BasketItem[] {
   return items;
 }
 
+function toStringList(attribute: AttributeValue | undefined): string[] {
+  return (attribute?.L ?? []).flatMap((entry) =>
+    entry.S ? [entry.S] : [],
+  );
+}
+
+function accountKey(sub: string): string {
+  return `account#${sub}`;
+}
+
+function mergeBasketEntries(
+  account: BasketItem[],
+  anonymous: BasketItem[],
+): BasketItem[] {
+  const merged = new Map<string, number>();
+  for (const item of account) {
+    merged.set(item.productId, item.quantity);
+  }
+  for (const item of anonymous) {
+    merged.set(item.productId, (merged.get(item.productId) ?? 0) + item.quantity);
+  }
+  return Array.from(merged, ([productId, quantity]) => ({
+    productId,
+    quantity,
+  }));
+}
+
 function isExpired(item: Record<string, AttributeValue>): boolean {
   const expiresAt = Number(item.expiresAt?.N ?? '0');
   return expiresAt > 0 && expiresAt <= Math.floor(Date.now() / 1000);
@@ -241,6 +268,217 @@ async function handleDelete(tableName: string, id: string) {
   return { statusCode: 204 };
 }
 
+async function handleGetAccount(tableName: string, sub: string) {
+  const result = await dynamo.send(
+    new GetItemCommand({
+      TableName: tableName,
+      Key: { id: { S: accountKey(sub) } },
+    }),
+  );
+
+  if (!result.Item || isExpired(result.Item)) {
+    return json(200, { id: 'me', items: [] });
+  }
+
+  return json(200, { id: 'me', items: toBasketItems(result.Item.items) });
+}
+
+async function handlePutAccount(
+  tableName: string,
+  sub: string,
+  event: HttpEvent,
+) {
+  let body: unknown;
+  try {
+    body = parseBody(event);
+  } catch {
+    return json(400, { message: 'JSON inválido' });
+  }
+
+  const items = parseBasketItems(body);
+  if (!items) {
+    return json(400, {
+      message: 'Itens inválidos: informe productId e quantidade inteira positiva',
+    });
+  }
+
+  if (items.length > 0) {
+    const catalog = await fetchCatalogProducts(items.map((item) => item.productId));
+    if (items.some((item) => !catalog.has(item.productId))) {
+      return json(400, { message: 'Produto não encontrado no catálogo' });
+    }
+  }
+
+  const key = accountKey(sub);
+  const existing = await dynamo.send(
+    new GetItemCommand({
+      TableName: tableName,
+      Key: { id: { S: key } },
+    }),
+  );
+  const mergedFrom = toStringList(existing.Item?.mergedFrom);
+  const expiresAt = Math.floor(Date.now() / 1000) + TTL_SECONDS;
+
+  await dynamo.send(
+    new PutItemCommand({
+      TableName: tableName,
+      Item: {
+        id: { S: key },
+        items: {
+          L: items.map((item) => ({
+            M: {
+              productId: { S: item.productId },
+              quantity: { N: String(item.quantity) },
+            },
+          })),
+        },
+        ...(mergedFrom.length > 0
+          ? { mergedFrom: { L: mergedFrom.map((value) => ({ S: value })) } }
+          : {}),
+        expiresAt: { N: String(expiresAt) },
+      },
+    }),
+  );
+
+  return json(200, { id: 'me', items });
+}
+
+async function handleDeleteAccount(tableName: string, sub: string) {
+  await dynamo.send(
+    new DeleteItemCommand({
+      TableName: tableName,
+      Key: { id: { S: accountKey(sub) } },
+    }),
+  );
+  return { statusCode: 204 };
+}
+
+async function handleMergeAccount(
+  tableName: string,
+  sub: string,
+  event: HttpEvent,
+) {
+  let body: unknown;
+  try {
+    body = parseBody(event);
+  } catch {
+    return json(400, { message: 'JSON inválido' });
+  }
+
+  const anonymousBasketId =
+    typeof body === 'object' &&
+    body !== null &&
+    'anonymousBasketId' in body &&
+    typeof (body as { anonymousBasketId?: unknown }).anonymousBasketId === 'string'
+      ? (body as { anonymousBasketId: string }).anonymousBasketId
+      : '';
+
+  if (!UUID_RE.test(anonymousBasketId)) {
+    return json(400, { message: 'ID da sacola anônima inválido' });
+  }
+
+  const accountKeyValue = accountKey(sub);
+  const [accountResult, anonymousResult] = await Promise.all([
+    dynamo.send(
+      new GetItemCommand({
+        TableName: tableName,
+        Key: { id: { S: accountKeyValue } },
+      }),
+    ),
+    dynamo.send(
+      new GetItemCommand({
+        TableName: tableName,
+        Key: { id: { S: anonymousBasketId } },
+      }),
+    ),
+  ]);
+
+  const accountItems =
+    accountResult.Item && !isExpired(accountResult.Item)
+      ? toBasketItems(accountResult.Item.items)
+      : [];
+  const anonymousItems =
+    anonymousResult.Item && !isExpired(anonymousResult.Item)
+      ? toBasketItems(anonymousResult.Item.items)
+      : [];
+
+  if (!anonymousResult.Item || isExpired(anonymousResult.Item)) {
+    return json(200, { id: 'me', items: accountItems });
+  }
+
+  const mergedFrom = toStringList(accountResult.Item?.mergedFrom);
+  if (mergedFrom.includes(anonymousBasketId)) {
+    try {
+      await dynamo.send(
+        new DeleteItemCommand({
+          TableName: tableName,
+          Key: { id: { S: anonymousBasketId } },
+        }),
+      );
+    } catch {
+      return json(502, {
+        message:
+          'O merge já foi confirmado, mas a sacola anônima não pôde ser removida. Tente novamente.',
+      });
+    }
+    return json(200, { id: 'me', items: accountItems });
+  }
+
+  const mergedItems = mergeBasketEntries(accountItems, anonymousItems);
+  const catalog = await fetchCatalogProducts(
+    mergedItems.map((item) => item.productId),
+  );
+  if (mergedItems.some((item) => !catalog.has(item.productId))) {
+    return json(400, { message: 'Produto não encontrado no catálogo' });
+  }
+
+  const expiresAt = Math.floor(Date.now() / 1000) + TTL_SECONDS;
+  const nextMergedFrom = [...mergedFrom, anonymousBasketId];
+
+  try {
+    await dynamo.send(
+      new PutItemCommand({
+        TableName: tableName,
+        Item: {
+          id: { S: accountKeyValue },
+          items: {
+            L: mergedItems.map((item) => ({
+              M: {
+                productId: { S: item.productId },
+                quantity: { N: String(item.quantity) },
+              },
+            })),
+          },
+          mergedFrom: {
+            L: nextMergedFrom.map((value) => ({ S: value })),
+          },
+          expiresAt: { N: String(expiresAt) },
+        },
+      }),
+    );
+  } catch {
+    return json(502, {
+      message: 'Não foi possível unir a sacola. Tente novamente.',
+    });
+  }
+
+  try {
+    await dynamo.send(
+      new DeleteItemCommand({
+        TableName: tableName,
+        Key: { id: { S: anonymousBasketId } },
+      }),
+    );
+  } catch {
+    return json(502, {
+      message:
+        'O merge foi confirmado, mas a sacola anônima não pôde ser removida. Tente novamente.',
+    });
+  }
+
+  return json(200, { id: 'me', items: mergedItems });
+}
+
 async function handleCheckout(
   tableName: string,
   id: string,
@@ -340,13 +578,22 @@ export async function handler(event: HttpEvent) {
     return forbiddenOriginResponse();
   }
 
-  const id = event.pathParameters?.id;
-  if (!id || !UUID_RE.test(id)) {
-    return json(400, { message: 'ID da sacola inválido' });
-  }
-
   const tableName = env('TABLE_NAME');
   const method = event.requestContext?.http?.method?.toUpperCase();
+  const rawPath = event.rawPath ?? '';
+  const routeKey = event.routeKey ?? '';
+  const sub = event.requestContext?.authorizer?.jwt?.claims?.sub;
+  const isAccountBasket =
+    rawPath === '/api/basket/me' || routeKey.endsWith('/api/basket/me');
+  const isAccountMerge =
+    rawPath.endsWith('/api/basket/me/merge') ||
+    routeKey.endsWith('/api/basket/me/merge');
+  const isAccountCards =
+    rawPath.includes('/api/basket/me/cards') ||
+    routeKey.includes('/api/basket/me/cards');
+  const isAccountCheckout =
+    rawPath.endsWith('/api/basket/me/checkout-auth') ||
+    routeKey.endsWith('/api/basket/me/checkout-auth');
   const isAuthCheckout =
     event.rawPath?.endsWith('/checkout-auth') ||
     event.routeKey?.endsWith('/checkout-auth');
@@ -354,8 +601,58 @@ export async function handler(event: HttpEvent) {
     ? Buffer.from(event.body ?? '', 'base64').toString('utf8')
     : (event.body ?? '');
 
-  if(event.rawPath?.includes("/cards")){
-    return handleCards(tableName, id, method, body, event.pathParameters?.cardId);
+  if (isAccountCards) {
+    if (!sub) {
+      return json(401, { message: 'Autenticação inválida' });
+    }
+    return handleCards(
+      tableName,
+      accountKey(sub),
+      method,
+      body,
+      event.pathParameters?.cardId,
+    );
+  }
+
+  if (isAccountMerge) {
+    if (!sub) {
+      return json(401, { message: 'Autenticação inválida' });
+    }
+    if (method === 'POST') {
+      return handleMergeAccount(tableName, sub, event);
+    }
+    return json(405, { message: 'Método não permitido' });
+  }
+
+  if (isAccountBasket) {
+    if (!sub) {
+      return json(401, { message: 'Autenticação inválida' });
+    }
+    if (method === 'GET') {
+      return handleGetAccount(tableName, sub);
+    }
+    if (method === 'PUT') {
+      return handlePutAccount(tableName, sub, event);
+    }
+    if (method === 'DELETE') {
+      return handleDeleteAccount(tableName, sub);
+    }
+    return json(405, { message: 'Método não permitido' });
+  }
+
+  if (isAccountCheckout) {
+    if (!sub) {
+      return json(401, { message: 'Autenticação inválida' });
+    }
+    if (method === 'POST') {
+      return handleCheckout(tableName, accountKey(sub), body, sub);
+    }
+    return json(405, { message: 'Método não permitido' });
+  }
+
+  const id = event.pathParameters?.id;
+  if (!id || !UUID_RE.test(id)) {
+    return json(400, { message: 'ID da sacola inválido' });
   }
 
   if (method === 'GET') {
@@ -371,11 +668,10 @@ export async function handler(event: HttpEvent) {
     return handleCheckout(tableName, id, body);
   }
   if (method === 'POST' && isAuthCheckout) {
-    const userSub = event.requestContext?.authorizer?.jwt?.claims?.sub;
-    if (!userSub) {
+    if (!sub) {
       return json(401, { message: 'Autenticação inválida' });
     }
-    return handleCheckout(tableName, id, body, userSub);
+    return handleCheckout(tableName, id, body, sub);
   }
 
   return json(405, { message: 'Método não permitido' });
