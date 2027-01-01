@@ -270,3 +270,18 @@
     height: min(32rem, calc(100svh - 4rem));
   }
 }
+
+.chat-widget__panel[hidden] {
+  display: none;
+}
+
+/* No celular o painel ocupa a largura toda para os cartões caberem */
+@media (max-width: 599px) {
+  .chat-widget__panel {
+    left: 0.5rem;
+    right: 0.5rem;
+    bottom: 0.5rem;
+    width: auto;
+    height: calc(100svh - 1rem);
+  }
+}

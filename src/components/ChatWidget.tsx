@@ -1,26 +1,24 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useAuth } from '../auth/AuthContextState'
+import type { UseCartResult } from '../hooks/useCart'
+import { sendToAgent } from '../services/agentClient'
+import type { AgentBlock } from '../types/agent'
+import type { Product } from '../types/Product'
+import { ChatBlock } from './chat/ChatBlock'
 import './ChatWidget.css'
-
-type RecommendedProductLink = {
-  id: string
-  title: string
-  url: string
-}
 
 type ChatMessage = {
   id: string
   role: 'user' | 'assistant'
   content: string
-  products?: RecommendedProductLink[]
+  blocks?: AgentBlock[]
   isError?: boolean
   isWelcome?: boolean
 }
 
-type ChatApiResponse = {
-  reply?: string
-  products?: RecommendedProductLink[]
-  message?: string
+type ChatWidgetProps = {
+  cart: UseCartResult
+  products: Product[]
 }
 
 const MAX_MESSAGE_LENGTH = 500
@@ -47,7 +45,9 @@ const QUICK_PROMPTS = [
   'Como usar e cuidar do difusor?',
 ]
 
-export function ChatWidget() {
+export function ChatWidget({ cart, products }: ChatWidgetProps) {
+  const auth = useAuth()
+  const [sessionId] = useState(() => crypto.randomUUID())
   const [isOpen, setIsOpen] = useState(false)
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME_MESSAGE])
   const [input, setInput] = useState('')
@@ -59,7 +59,7 @@ export function ChatWidget() {
 
   useEffect(() => {
     if (isOpen) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+      messagesEndRef.current?.scrollIntoView?.({ behavior: 'smooth' })
     }
   }, [isOpen, messages, isLoading])
 
@@ -84,41 +84,32 @@ export function ChatWidget() {
     const history = messages
       .filter((msg) => !msg.isWelcome && !msg.isError)
       .slice(-MAX_HISTORY_MESSAGES)
-      .map((msg) => ({
-        role: msg.role,
-        content: msg.content,
-      }))
+      .map((msg) => ({ role: msg.role, content: msg.content }))
 
     setMessages((prev) => [...prev, userMsg])
     setInput('')
     setIsLoading(true)
 
     try {
-      const response = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: trimmed,
-          history,
-        }),
-      })
+      // O agente precisa ler a sacola já salva; se salvar falhar, o chat segue
+      await cart.waitForSave().catch(() => {})
+      const accessToken = auth.user
+        ? await auth.getAccessToken().catch(() => undefined)
+        : undefined
+      const data = await sendToAgent(
+        { message: trimmed, sessionId, basketId: cart.basketId },
+        { history, products, accessToken },
+      )
 
-      const data = (await response.json().catch(() => ({}))) as ChatApiResponse
-
-      if (!response.ok || !data.reply) {
-        throw new Error(
-          data.message || 'Não foi possível responder agora. Tente novamente em instantes.',
-        )
-      }
-
-      const assistantMsg: ChatMessage = {
-        id: createMessageId('assistant'),
-        role: 'assistant',
-        content: data.reply,
-        products: Array.isArray(data.products) ? data.products : [],
-      }
-
-      setMessages((prev) => [...prev, assistantMsg])
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: createMessageId('assistant'),
+          role: 'assistant',
+          content: data.reply,
+          blocks: data.blocks,
+        },
+      ])
     } catch (error) {
       const fallback =
         error instanceof Error && error.message
@@ -144,107 +135,100 @@ export function ChatWidget() {
     void sendMessage(input)
   }
 
+  // Só o cartão mais recente de cada tipo continua interativo
+  const latestByType = new Map(
+    messages.flatMap((msg) => (msg.blocks ?? []).map((block) => [block.type, msg.id])),
+  )
+
   return (
     <div className="chat-widget">
-      {isOpen && (
-        <section
-          className="chat-widget__panel"
-          role="dialog"
-          aria-label="Assistente Volatille"
-        >
-          <header className="chat-widget__header">
-            <div>
-              <h2 className="chat-widget__title">Assistente Volatille</h2>
-              <p className="chat-widget__subtitle">
-                Loja demonstrativa • Tire suas dúvidas
-              </p>
-            </div>
-            <button
-              type="button"
-              className="chat-widget__close"
-              onClick={() => setIsOpen(false)}
-              aria-label="Fechar assistente"
-            >
-              ×
-            </button>
-          </header>
+      <section
+        className="chat-widget__panel"
+        hidden={!isOpen}
+        role="dialog"
+        aria-label="Assistente Volatille"
+      >
+        <header className="chat-widget__header">
+          <div>
+            <h2 className="chat-widget__title">Assistente Volatille</h2>
+            <p className="chat-widget__subtitle">Loja demonstrativa • Tire suas dúvidas</p>
+          </div>
+          <button
+            type="button"
+            className="chat-widget__close"
+            onClick={() => setIsOpen(false)}
+            aria-label="Fechar assistente"
+          >
+            ×
+          </button>
+        </header>
 
-          <div className="chat-widget__messages" aria-live="polite">
-            {messages.map((msg) => (
+        <div className="chat-widget__messages" aria-live="polite">
+          {messages.map((msg) => (
+            <Fragment key={msg.id}>
               <div
-                key={msg.id}
                 className={`chat-widget__bubble chat-widget__bubble--${msg.role}${
                   msg.isError ? ' chat-widget__bubble--error' : ''
                 }`}
               >
                 <p className="chat-widget__text">{msg.content}</p>
-                {msg.products && msg.products.length > 0 && (
-                  <div className="chat-widget__products">
-                    <span className="chat-widget__products-label">
-                      Ver produtos relacionados:
-                    </span>
-                    <div className="chat-widget__products-list">
-                      {msg.products.map((product) => (
-                        <Link
-                          key={product.id}
-                          to={product.url}
-                          className="chat-widget__product-link"
-                        >
-                          {product.title} →
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
-            ))}
+              {msg.blocks?.map((block, index) => (
+                <ChatBlock
+                  key={`${msg.id}-${index}`}
+                  block={block}
+                  isLatest={latestByType.get(block.type) === msg.id}
+                  cart={cart}
+                />
+              ))}
+            </Fragment>
+          ))}
 
-            {!hasUserMessages && !isLoading && (
-              <div className="chat-widget__suggestions">
-                {QUICK_PROMPTS.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    className="chat-widget__suggestion-btn"
-                    onClick={() => void sendMessage(prompt)}
-                  >
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-            )}
+          {!hasUserMessages && !isLoading && (
+            <div className="chat-widget__suggestions">
+              {QUICK_PROMPTS.map((prompt) => (
+                <button
+                  key={prompt}
+                  type="button"
+                  className="chat-widget__suggestion-btn"
+                  onClick={() => void sendMessage(prompt)}
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
+          )}
 
-            {isLoading && (
-              <div className="chat-widget__bubble chat-widget__bubble--assistant chat-widget__bubble--loading">
-                <p className="chat-widget__text">Pensando...</p>
-              </div>
-            )}
+          {isLoading && (
+            <div className="chat-widget__bubble chat-widget__bubble--assistant chat-widget__bubble--loading">
+              <p className="chat-widget__text">Pensando...</p>
+            </div>
+          )}
 
-            <div ref={messagesEndRef} />
-          </div>
+          <div ref={messagesEndRef} />
+        </div>
 
-          <form className="chat-widget__form" onSubmit={handleSubmit}>
-            <input
-              ref={inputRef}
-              type="text"
-              className="chat-widget__input"
-              value={input}
-              maxLength={MAX_MESSAGE_LENGTH}
-              onChange={(event) => setInput(event.target.value)}
-              placeholder="Pergunte sobre aromas, uso ou a loja..."
-              aria-label="Sua pergunta para o assistente"
-              disabled={isLoading}
-            />
-            <button
-              type="submit"
-              className="chat-widget__send"
-              disabled={isLoading || input.trim().length === 0}
-            >
-              Enviar
-            </button>
-          </form>
-        </section>
-      )}
+        <form className="chat-widget__form" onSubmit={handleSubmit}>
+          <input
+            ref={inputRef}
+            type="text"
+            className="chat-widget__input"
+            value={input}
+            maxLength={MAX_MESSAGE_LENGTH}
+            onChange={(event) => setInput(event.target.value)}
+            placeholder="Pergunte sobre aromas, uso ou a loja..."
+            aria-label="Sua pergunta para o assistente"
+            disabled={isLoading}
+          />
+          <button
+            type="submit"
+            className="chat-widget__send"
+            disabled={isLoading || input.trim().length === 0}
+          >
+            Enviar
+          </button>
+        </form>
+      </section>
 
       <button
         type="button"

@@ -69,7 +69,7 @@ function AppContent() {
             onRequireLogin={() => setIsLoginOpen(true)}
             cart={cart}
           />
-          <ChatWidget />
+          <ChatWidget cart={cart} products={products} />
         </>
       )}
       <LoginModal isOpen={isLoginOpen} onClose={() => setIsLoginOpen(false)} />
