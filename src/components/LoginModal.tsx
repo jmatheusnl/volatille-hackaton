@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/AuthContextState'
+import { acquireBodyScrollLock } from '../utils/bodyScrollLock'
 import './LoginModal.css'
 
 type LoginModalProps = {
@@ -82,8 +83,7 @@ export function LoginModal({ isOpen, onClose }: LoginModalProps) {
     if (!isOpen) return
 
     previousFocusRef.current = document.activeElement as HTMLElement | null
-    const originalOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    const releaseScrollLock = acquireBodyScrollLock()
     window.requestAnimationFrame(() => emailRef.current?.focus())
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -112,7 +112,7 @@ export function LoginModal({ isOpen, onClose }: LoginModalProps) {
     document.addEventListener('keydown', handleKeyDown)
     return () => {
       document.removeEventListener('keydown', handleKeyDown)
-      document.body.style.overflow = originalOverflow
+      releaseScrollLock()
       previousFocusRef.current?.focus()
     }
   }, [isOpen, handleClose])

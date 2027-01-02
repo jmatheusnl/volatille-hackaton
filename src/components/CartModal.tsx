@@ -4,6 +4,7 @@ import type { UseCartResult } from '../hooks/useCart'
 import type { OrderPayload } from '../types/Order'
 import { formatPrice } from '../utils/formatPrice'
 import { scrollToSection } from '../utils/scrollToSection'
+import { acquireBodyScrollLock } from '../utils/bodyScrollLock'
 import { PaymentStep } from './PaymentStep'
 import './CartModal.css'
 
@@ -102,12 +103,11 @@ export function CartModal({
     }
 
     document.addEventListener('keydown', handleKeyDown)
-    const originalOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    const releaseScrollLock = acquireBodyScrollLock()
 
     return () => {
       document.removeEventListener('keydown', handleKeyDown)
-      document.body.style.overflow = originalOverflow
+      releaseScrollLock()
     }
   }, [isOpen, handleClose])
 
