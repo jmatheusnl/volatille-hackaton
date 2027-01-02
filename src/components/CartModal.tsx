@@ -484,6 +484,11 @@ export function CartModal({
                     {cart.conflictError}
                   </p>
                 )}
+                {cart.saveError && (
+                  <p className="cart-modal__error" role="alert">
+                    {cart.saveError}
+                  </p>
+                )}
 
                 <button
                   type="button"

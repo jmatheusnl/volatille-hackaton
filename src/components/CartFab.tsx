@@ -4,9 +4,15 @@ type CartFabProps = {
   totalItems: number
   onClick: () => void
   conflictError: string | null
+  saveError: string | null
 }
 
-export function CartFab({ totalItems, onClick, conflictError }: CartFabProps) {
+export function CartFab({
+  totalItems,
+  onClick,
+  conflictError,
+  saveError,
+}: CartFabProps) {
   const hasItems = totalItems > 0
   const ariaLabel = hasItems
     ? `Abrir sacola de compras com ${totalItems} ${totalItems === 1 ? 'item' : 'itens'}`
@@ -38,9 +44,9 @@ export function CartFab({ totalItems, onClick, conflictError }: CartFabProps) {
           {totalItems}
         </span>
       )}
-      {conflictError && (
+      {(conflictError || saveError) && (
         <span className="cart-fab__error" role="alert">
-          {conflictError}
+          {conflictError ?? saveError}
         </span>
       )}
     </button>
