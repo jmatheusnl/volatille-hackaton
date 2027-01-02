@@ -171,7 +171,7 @@ describe('useCart account flow', () => {
       }
       let getCount = 0
       let putCount = 0
-      let putBody = ''
+      const putBodies: string[] = []
       const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
         if (url === '/api/basket/me/merge') {
           return jsonResponse({ id: 'me', items: [] })
@@ -187,7 +187,7 @@ describe('useCart account flow', () => {
         }
         if (url === '/api/basket/me' && init?.method === 'PUT') {
           putCount += 1
-          putBody = String(init.body)
+          putBodies.push(String(init.body))
           return jsonResponse({ message: 'Conflito' }, false, 409)
         }
         return jsonResponse({ items: [], version: 0 })
@@ -200,13 +200,18 @@ describe('useCart account flow', () => {
       result.current.addToCart(product)
 
       await waitFor(() => {
-        expect(putCount).toBe(1)
-        expect(getCount).toBe(3)
+        expect(putCount).toBe(2)
+        expect(getCount).toBe(4)
         expect(result.current.items[0]?.quantity).toBe(5)
+        expect(result.current.conflictError).toMatch(/atualizada em outro dispositivo/)
       })
-      expect(JSON.parse(putBody)).toEqual({
+      expect(JSON.parse(putBodies[0])).toEqual({
         items: [{ productId: 'lavanda-100', quantity: 2 }],
         expectedVersion: 1,
+      })
+      expect(JSON.parse(putBodies[1])).toEqual({
+        items: [{ productId: 'lavanda-100', quantity: 6 }],
+        expectedVersion: 2,
       })
     })
   })

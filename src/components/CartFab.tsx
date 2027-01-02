@@ -3,9 +3,10 @@ import './CartFab.css'
 type CartFabProps = {
   totalItems: number
   onClick: () => void
+  conflictError: string | null
 }
 
-export function CartFab({ totalItems, onClick }: CartFabProps) {
+export function CartFab({ totalItems, onClick, conflictError }: CartFabProps) {
   const hasItems = totalItems > 0
   const ariaLabel = hasItems
     ? `Abrir sacola de compras com ${totalItems} ${totalItems === 1 ? 'item' : 'itens'}`
@@ -35,6 +36,11 @@ export function CartFab({ totalItems, onClick }: CartFabProps) {
       {hasItems && (
         <span className="cart-fab__badge" aria-hidden="true">
           {totalItems}
+        </span>
+      )}
+      {conflictError && (
+        <span className="cart-fab__error" role="alert">
+          {conflictError}
         </span>
       )}
     </button>

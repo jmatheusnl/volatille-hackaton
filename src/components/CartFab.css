@@ -72,6 +72,22 @@
   line-height: 1;
 }
 
+.cart-fab__error {
+  position: absolute;
+  right: 0;
+  bottom: 4.25rem;
+  width: 18rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--paper);
+  color: var(--navy);
+  border: 1px solid var(--muted);
+  box-shadow: 0 4px 14px rgba(29, 53, 87, 0.18);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  text-align: left;
+}
+
 @media (min-width: 768px) {
   .cart-fab {
     bottom: 2rem;

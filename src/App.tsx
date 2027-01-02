@@ -62,6 +62,7 @@ function AppContent() {
           <CartFab
             totalItems={cart.totalItems}
             onClick={() => setIsCartOpen(true)}
+            conflictError={cart.conflictError}
           />
           <CartModal
             isOpen={isCartOpen}

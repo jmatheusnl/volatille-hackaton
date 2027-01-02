@@ -479,6 +479,11 @@ export function CartModal({
                     </button>
                   </div>
                 )}
+                {cart.conflictError && (
+                  <p className="cart-modal__error" role="alert">
+                    {cart.conflictError}
+                  </p>
+                )}
 
                 <button
                   type="button"
