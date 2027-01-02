@@ -28,6 +28,7 @@ describe('ChatWidget', () => {
       basketId: 'b',
       addToCart: vi.fn(),
       waitForSave: vi.fn().mockResolvedValue(undefined),
+      items: [],
     } as unknown as UseCartResult
     const user = userEvent.setup()
 
