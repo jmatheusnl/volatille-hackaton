@@ -46,6 +46,7 @@ function makeEvent(
     headers?: Record<string, string | undefined>;
     sub?: string;
     account?: boolean;
+    queryStringParameters?: { expectedVersion?: string };
   } = {},
 ) {
   return {
@@ -54,6 +55,7 @@ function makeEvent(
       ? undefined
       : { id: options.id ?? VALID_BASKET_ID },
     body: options.body ?? null,
+    queryStringParameters: options.queryStringParameters,
     rawPath: options.rawPath ?? `/api/basket/${options.id ?? VALID_BASKET_ID}`,
     requestContext: {
       http: { method },
@@ -182,9 +184,80 @@ describe('Basket HTTP Lambda', () => {
         items: [{ productId: 'lavanda-100', quantity: 2 }],
         version: 1,
       });
+
       expect(mockDynamoSend).toHaveBeenCalledTimes(2);
       const putCmd = mockDynamoSend.mock.calls[1][0];
       expect(Number(putCmd.input.Item.expiresAt.N)).toBeGreaterThan(Math.floor(Date.now() / 1000));
+    });
+
+    test('PUT antigo sem atributo version aceita expectedVersion 0', async () => {
+      mockLambdaSend.mockResolvedValueOnce(
+        catalogPayload({
+          'lavanda-100': { price: 89.9, scent: 'Lavanda', size: '100ml' },
+        }),
+      );
+      mockDynamoSend
+        .mockResolvedValueOnce({
+          Item: {
+            id: { S: VALID_BASKET_ID },
+            items: {
+              L: [{
+                M: {
+                  productId: { S: 'lavanda-100' },
+                  quantity: { N: '1' },
+                },
+              }],
+            },
+            expiresAt: { N: String(Math.floor(Date.now() / 1000) + 3600) },
+          },
+        })
+        .mockResolvedValueOnce({});
+
+      const response = await handler(
+        makeEvent('PUT', {
+          body: JSON.stringify({
+            items: [{ productId: 'lavanda-100', quantity: 2 }],
+            expectedVersion: 0,
+          }),
+        }),
+      );
+
+      expect(response.statusCode).toBe(200);
+      const putCmd = mockDynamoSend.mock.calls[1][0];
+      expect(putCmd.input.ConditionExpression).toContain(
+        'attribute_not_exists(version)',
+      );
+    });
+
+    test('DELETE antigo sem atributo version aceita expectedVersion 0', async () => {
+      mockDynamoSend
+        .mockResolvedValueOnce({
+          Item: {
+            id: { S: VALID_BASKET_ID },
+            items: {
+              L: [{
+                M: {
+                  productId: { S: 'lavanda-100' },
+                  quantity: { N: '1' },
+                },
+              }],
+            },
+            expiresAt: { N: String(Math.floor(Date.now() / 1000) + 3600) },
+          },
+        })
+        .mockResolvedValueOnce({});
+
+      const response = await handler(
+        makeEvent('DELETE', {
+          queryStringParameters: { expectedVersion: '0' },
+        }),
+      );
+
+      expect(response.statusCode).toBe(204);
+      const deleteCmd = mockDynamoSend.mock.calls[1][0];
+      expect(deleteCmd.input.ConditionExpression).toContain(
+        'attribute_not_exists(version)',
+      );
     });
   });
 

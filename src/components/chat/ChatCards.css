@@ -86,3 +86,10 @@ ul.chat-card {
   color: var(--navy);
   cursor: pointer;
 }
+
+.chat-card__error {
+  color: #8b1e1e;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  margin: 0 0 0.75rem;
+}

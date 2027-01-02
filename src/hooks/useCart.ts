@@ -11,6 +11,12 @@ type BasketEntry = {
   quantity: number
 }
 
+class CartVersionConflictError extends Error {
+  constructor() {
+    super('A sacola foi atualizada em outro dispositivo.')
+  }
+}
+
 function isBasketEntry(value: unknown): value is BasketEntry {
   if (typeof value !== 'object' || value === null) return false
   const candidate = value as Record<string, unknown>
@@ -66,6 +72,7 @@ export type UseCartResult = {
   totalPrice: number
   isEmpty: boolean
   error: string | null
+  conflictError: string | null
   addToCart: (product: Product) => void
   updateQuantity: (productId: string, delta: number) => void
   removeFromCart: (productId: string) => void
@@ -95,6 +102,7 @@ export function useCart(products: Product[]): UseCartResult {
   const lastMergedUserRef = useRef<string | null>(null)
   const previousUserRef = useRef(auth.user)
   const [error, setError] = useState<string | null>(null)
+  const [conflictError, setConflictError] = useState<string | null>(null)
 
   const reload = useCallback(async (): Promise<void> => {
     const controller = new AbortController()
@@ -179,10 +187,10 @@ export function useCart(products: Product[]): UseCartResult {
 
       const promise = request()
         .then(async (response) => {
-          if (!response.ok) {
-            if (response.status === 409) await reload()
-            throw new Error(`HTTP ${response.status}`)
+          if (response.status === 409) {
+            throw new CartVersionConflictError()
           }
+          if (!response.ok) throw new Error(`HTTP ${response.status}`)
           if (nextEntries.length > 0) {
             const data = (await response.json()) as { version?: unknown }
             if (
@@ -215,7 +223,7 @@ export function useCart(products: Product[]): UseCartResult {
       pendingSaveRef.current = promise
       return promise
     },
-    [auth, reload],
+    [auth],
   )
 
   const loadBasket = useCallback(
@@ -396,11 +404,32 @@ export function useCart(products: Product[]): UseCartResult {
   const commitEntries = useCallback(
     (transform: (current: BasketEntry[]) => BasketEntry[]): Promise<void> => {
       const operation = operationQueueRef.current.then(async () => {
+        setConflictError(null)
         await reload()
-        const nextEntries = transform(entriesRef.current)
-        entriesRef.current = nextEntries
-        setEntries(nextEntries)
-        if (isLoadedRef.current) await persistEntries(nextEntries)
+        const applyIntent = () => {
+          const nextEntries = transform(entriesRef.current)
+          entriesRef.current = nextEntries
+          setEntries(nextEntries)
+          return nextEntries
+        }
+        let nextEntries = applyIntent()
+        try {
+          if (isLoadedRef.current) await persistEntries(nextEntries)
+        } catch (caught) {
+          if (!(caught instanceof CartVersionConflictError)) throw caught
+          await reload()
+          nextEntries = applyIntent()
+          try {
+            if (isLoadedRef.current) await persistEntries(nextEntries)
+          } catch (retryCaught) {
+            if (!(retryCaught instanceof CartVersionConflictError)) throw retryCaught
+            await reload()
+            setConflictError(
+              'A sacola foi atualizada em outro dispositivo. Recarregue a página e tente novamente.',
+            )
+            throw retryCaught
+          }
+        }
       })
       operationQueueRef.current = operation.catch(() => {})
       return operation
@@ -493,6 +522,7 @@ export function useCart(products: Product[]): UseCartResult {
     totalPrice,
     isEmpty: items.length === 0,
     error,
+    conflictError,
     addToCart,
     updateQuantity,
     removeFromCart,

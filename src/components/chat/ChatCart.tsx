@@ -14,11 +14,25 @@ export function ChatCart({ snapshot, isLatest, cart }: ChatCartProps) {
     const total = isLatest ? cart.totalPrice : snapshot.totalAmount
     
     if(items.length === 0) {
-        return <p className="chat-card">Sua sacola está vazia.</p>
+        return (
+          <>
+            {isLatest && cart.conflictError && (
+              <p className="chat-card__error" role="alert">
+                {cart.conflictError}
+              </p>
+            )}
+            <p className="chat-card">Sua sacola está vazia.</p>
+          </>
+        )
     }
 
     return (
         <div className="chat-card">
+      {isLatest && cart.conflictError && (
+        <p className="chat-card__error" role="alert">
+          {cart.conflictError}
+        </p>
+      )}
       <ul className="chat-card__list">
         {items.map(({ product, quantity }) => (
           <li key={product.id} className="chat-card__row">
