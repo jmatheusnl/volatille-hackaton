@@ -13,13 +13,28 @@ type ChatCartProps = {
 export function ChatCart({ snapshot, isLatest, cart, onSend }: ChatCartProps) {
   const items = isLatest ? cart.items : snapshot.items
   const total = isLatest ? cart.totalPrice : snapshot.totalAmount
+  const cartError = isLatest ? (cart.conflictError ?? cart.saveError) : null
 
   if (items.length === 0) {
-    return <p className="chat-card">Sua sacola está vazia.</p>
+    return (
+      <>
+        {cartError && (
+          <p className="chat-card__error" role="alert">
+            {cartError}
+          </p>
+        )}
+        <p className="chat-card">Sua sacola está vazia.</p>
+      </>
+    )
   }
 
   return (
     <div className="chat-card">
+      {cartError && (
+        <p className="chat-card__error" role="alert">
+          {cartError}
+        </p>
+      )}
       <ul className="chat-card__list">
         {items.map(({ product, quantity }) => (
           <li key={product.id} className="chat-card__row">

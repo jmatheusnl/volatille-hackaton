@@ -46,6 +46,7 @@ function makeEvent(
     headers?: Record<string, string | undefined>;
     sub?: string;
     account?: boolean;
+    queryStringParameters?: { expectedVersion?: string };
   } = {},
 ) {
   return {
@@ -54,6 +55,7 @@ function makeEvent(
       ? undefined
       : { id: options.id ?? VALID_BASKET_ID },
     body: options.body ?? null,
+    queryStringParameters: options.queryStringParameters,
     rawPath: options.rawPath ?? `/api/basket/${options.id ?? VALID_BASKET_ID}`,
     requestContext: {
       http: { method },
@@ -145,7 +147,10 @@ describe('Basket HTTP Lambda', () => {
 
       const response = await handler(
         makeEvent('PUT', {
-          body: JSON.stringify({ items: [{ productId: 'inexistente', quantity: 1 }] }),
+          body: JSON.stringify({
+            items: [{ productId: 'inexistente', quantity: 1 }],
+            expectedVersion: 0,
+          }),
         }),
       );
 
@@ -160,11 +165,16 @@ describe('Basket HTTP Lambda', () => {
           'lavanda-100': { price: 89.9, scent: 'Lavanda', size: '100ml' },
         }),
       );
-      mockDynamoSend.mockResolvedValueOnce({});
+      mockDynamoSend
+        .mockResolvedValueOnce({})
+        .mockResolvedValueOnce({});
 
       const response = await handler(
         makeEvent('PUT', {
-          body: JSON.stringify({ items: [{ productId: 'lavanda-100', quantity: 2 }] }),
+          body: JSON.stringify({
+            items: [{ productId: 'lavanda-100', quantity: 2 }],
+            expectedVersion: 0,
+          }),
         }),
       );
 
@@ -172,10 +182,202 @@ describe('Basket HTTP Lambda', () => {
       expect(parseJsonBody(response)).toEqual({
         id: VALID_BASKET_ID,
         items: [{ productId: 'lavanda-100', quantity: 2 }],
+        version: 1,
       });
-      expect(mockDynamoSend).toHaveBeenCalledTimes(1);
-      const putCmd = mockDynamoSend.mock.calls[0][0];
+
+      expect(mockDynamoSend).toHaveBeenCalledTimes(2);
+      const putCmd = mockDynamoSend.mock.calls[1][0];
       expect(Number(putCmd.input.Item.expiresAt.N)).toBeGreaterThan(Math.floor(Date.now() / 1000));
+    });
+
+    test('PUT antigo sem atributo version aceita expectedVersion 0', async () => {
+      mockLambdaSend.mockResolvedValueOnce(
+        catalogPayload({
+          'lavanda-100': { price: 89.9, scent: 'Lavanda', size: '100ml' },
+        }),
+      );
+      mockDynamoSend
+        .mockResolvedValueOnce({
+          Item: {
+            id: { S: VALID_BASKET_ID },
+            items: {
+              L: [{
+                M: {
+                  productId: { S: 'lavanda-100' },
+                  quantity: { N: '1' },
+                },
+              }],
+            },
+            expiresAt: { N: String(Math.floor(Date.now() / 1000) + 3600) },
+          },
+        })
+        .mockResolvedValueOnce({});
+
+      const response = await handler(
+        makeEvent('PUT', {
+          body: JSON.stringify({
+            items: [{ productId: 'lavanda-100', quantity: 2 }],
+            expectedVersion: 0,
+          }),
+        }),
+      );
+
+      expect(response.statusCode).toBe(200);
+      const putCmd = mockDynamoSend.mock.calls[1][0];
+      expect(putCmd.input.ConditionExpression).toContain(
+        'attribute_not_exists(version)',
+      );
+      expect(putCmd.input.ConditionExpression).toContain(
+        ':expectedVersion = :zero',
+      );
+      expect(putCmd.input.ConditionExpression).not.toContain(
+        ':expectedVersion = 0',
+      );
+      expect(putCmd.input.ExpressionAttributeValues[':zero']).toEqual({
+        N: '0',
+      });
+    });
+
+    test('DELETE antigo sem atributo version aceita expectedVersion 0', async () => {
+      mockDynamoSend
+        .mockResolvedValueOnce({
+          Item: {
+            id: { S: VALID_BASKET_ID },
+            items: {
+              L: [{
+                M: {
+                  productId: { S: 'lavanda-100' },
+                  quantity: { N: '1' },
+                },
+              }],
+            },
+            expiresAt: { N: String(Math.floor(Date.now() / 1000) + 3600) },
+          },
+        })
+        .mockResolvedValueOnce({});
+
+      const response = await handler(
+        makeEvent('DELETE', {
+          queryStringParameters: { expectedVersion: '0' },
+        }),
+      );
+
+      expect(response.statusCode).toBe(204);
+      const deleteCmd = mockDynamoSend.mock.calls[1][0];
+      expect(deleteCmd.input.ConditionExpression).toContain(
+        'attribute_not_exists(version)',
+      );
+      expect(deleteCmd.input.ConditionExpression).toContain(
+        ':expectedVersion = :zero',
+      );
+      expect(deleteCmd.input.ExpressionAttributeValues[':zero']).toEqual({
+        N: '0',
+      });
+    });
+
+    test('PUT da conta antigo sem atributo version aceita expectedVersion 0', async () => {
+      mockLambdaSend.mockResolvedValueOnce(
+        catalogPayload({
+          'lavanda-100': { price: 89.9, scent: 'Lavanda', size: '100ml' },
+        }),
+      );
+      mockDynamoSend
+        .mockResolvedValueOnce({
+          Item: {
+            id: { S: 'account#sub-a' },
+            items: {
+              L: [{
+                M: {
+                  productId: { S: 'lavanda-100' },
+                  quantity: { N: '1' },
+                },
+              }],
+            },
+            expiresAt: { N: String(Math.floor(Date.now() / 1000) + 3600) },
+          },
+        })
+        .mockResolvedValueOnce({});
+
+      const response = await handler(
+        makeEvent('PUT', {
+          account: true,
+          sub: 'sub-a',
+          rawPath: '/api/basket/me',
+          body: JSON.stringify({
+            items: [{ productId: 'lavanda-100', quantity: 2 }],
+            expectedVersion: 0,
+          }),
+        }),
+      );
+
+      expect(response.statusCode).toBe(200);
+      const putCmd = mockDynamoSend.mock.calls[1][0];
+      expect(putCmd.input.ConditionExpression).toContain(
+        ':expectedVersion = :zero',
+      );
+      expect(putCmd.input.ExpressionAttributeValues[':zero']).toEqual({
+        N: '0',
+      });
+    });
+
+    test('DELETE da conta antigo sem atributo version aceita expectedVersion 0', async () => {
+      mockDynamoSend
+        .mockResolvedValueOnce({
+          Item: {
+            id: { S: 'account#sub-a' },
+            items: {
+              L: [{
+                M: {
+                  productId: { S: 'lavanda-100' },
+                  quantity: { N: '1' },
+                },
+              }],
+            },
+            expiresAt: { N: String(Math.floor(Date.now() / 1000) + 3600) },
+          },
+        })
+        .mockResolvedValueOnce({});
+
+      const response = await handler(
+        makeEvent('DELETE', {
+          account: true,
+          sub: 'sub-a',
+          rawPath: '/api/basket/me',
+          queryStringParameters: { expectedVersion: '0' },
+        }),
+      );
+
+      expect(response.statusCode).toBe(204);
+      const deleteCmd = mockDynamoSend.mock.calls[1][0];
+      expect(deleteCmd.input.ConditionExpression).toContain(
+        ':expectedVersion = :zero',
+      );
+      expect(deleteCmd.input.ExpressionAttributeValues[':zero']).toEqual({
+        N: '0',
+      });
+    });
+
+    test('PUT rejeita expectedVersion ausente ou tipo inválido com 400', async () => {
+      const missing = await handler(
+        makeEvent('PUT', {
+          body: JSON.stringify({
+            items: [{ productId: 'lavanda-100', quantity: 1 }],
+          }),
+        }),
+      );
+      const invalid = await handler(
+        makeEvent('PUT', {
+          body: JSON.stringify({
+            items: [{ productId: 'lavanda-100', quantity: 1 }],
+            expectedVersion: '0',
+          }),
+        }),
+      );
+
+      expect(missing.statusCode).toBe(400);
+      expect(invalid.statusCode).toBe(400);
+      expect(mockDynamoSend).not.toHaveBeenCalled();
+      expect(mockLambdaSend).not.toHaveBeenCalled();
     });
   });
 
@@ -363,6 +565,12 @@ describe('Basket HTTP Lambda', () => {
         expect(putCmd.input.Item.id.S).toBe('account#sub-a');
         expect(putCmd.input.Item.items.L[0].M.quantity.N).toBe('3');
         expect(putCmd.input.Item.mergedFrom.L[0].S).toBe(VALID_BASKET_ID);
+        expect(putCmd.input.ConditionExpression).toContain(
+          ':expectedVersion = :zero',
+        );
+        expect(putCmd.input.ExpressionAttributeValues[':zero']).toEqual({
+          N: '0',
+        });
         expect(mockDynamoSend.mock.calls[3][0].input.Key.id.S).toBe(
           VALID_BASKET_ID,
         );

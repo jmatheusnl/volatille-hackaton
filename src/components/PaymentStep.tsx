@@ -31,11 +31,21 @@ export function PaymentStep({ total, error, onBack, onConfirm, isAuthenticated, 
     const showForm = method === 'card' && (isAdding || cards.length === 0)
 
     const handleMethodChange = (option: 'pix' | 'card') => {
-        if (option === 'card' && !isAuthenticated) {
+        if (!isAuthenticated) {
             onRequireLogin()
             return
         }
         setMethod(option)
+    }
+
+    const handleConfirm = () => {
+        if (!isAuthenticated) {
+            onRequireLogin()
+            return
+        }
+        onConfirm(method === 'card'
+            ? { method, cardId: selected?.id, installments }
+            : { method })
     }
 
     const copyPix = async () => {
@@ -74,7 +84,7 @@ export function PaymentStep({ total, error, onBack, onConfirm, isAuthenticated, 
             </label>
             ))}
 
-            {method === 'pix' && (
+            {method === 'pix' && isAuthenticated && (
             <>
                 <p className="cart-modal__empty-lead">
                 Copie o código, pague no app do seu banco e confirme abaixo.
@@ -153,8 +163,12 @@ export function PaymentStep({ total, error, onBack, onConfirm, isAuthenticated, 
 
             {error && <p className="cart-modal__error" role="alert">{error}</p>}
             {!showForm && (
-                <button type="button" className="cart-modal__primary-btn" onClick={() => onConfirm(method === 'card' ? { method, cardId: selected?.id, installments } : { method })}>
-                    {method === 'pix' ? 'Já fiz o Pix' : 'Pagar com cartão'}
+                <button type="button" className="cart-modal__primary-btn" onClick={handleConfirm}>
+                    {!isAuthenticated
+                        ? 'Entrar para pagar com Pix'
+                        : method === 'pix'
+                            ? 'Já fiz o Pix'
+                            : 'Pagar com cartão'}
                 </button>
             )}
         </footer>

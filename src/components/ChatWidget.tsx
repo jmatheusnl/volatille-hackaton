@@ -103,6 +103,10 @@ export function ChatWidget({ cart, products, onRequireLogin }: ChatWidgetProps) 
         { history, products, accessToken },
       )
 
+      if (data.blocks.some((block) => block.type === 'cart')) {
+        void cart.reload().catch(() => {})
+      }
+
       setMessages((prev) => [
         ...prev,
         {

@@ -39,10 +39,10 @@ const product: Product = {
   keywords: [],
 }
 
-function jsonResponse(data: unknown, ok = true): Response {
+function jsonResponse(data: unknown, ok = true, status = ok ? 200 : 400): Response {
   return {
     ok,
-    status: ok ? 200 : 400,
+    status,
     json: async () => data,
   } as Response
 }
@@ -61,13 +61,19 @@ describe('useCart account flow', () => {
     localStorage.setItem('volatille_basket_id', anonymousId)
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === `/api/basket/${anonymousId}` && init?.method !== 'PUT') {
-        return jsonResponse({ items: [{ productId: 'lavanda-100', quantity: 1 }] })
+        return jsonResponse({
+          items: [{ productId: 'lavanda-100', quantity: 1 }],
+          version: 0,
+        })
       }
       if (url === '/api/basket/me/merge') {
         return jsonResponse({ id: 'me', items: [{ productId: 'lavanda-100', quantity: 3 }] })
       }
       if (url === '/api/basket/me' && init?.method !== 'PUT') {
-        return jsonResponse({ items: [{ productId: 'lavanda-100', quantity: 3 }] })
+        return jsonResponse({
+          items: [{ productId: 'lavanda-100', quantity: 3 }],
+          version: 2,
+        })
       }
       return jsonResponse({})
     })
@@ -107,10 +113,13 @@ describe('useCart account flow', () => {
         return jsonResponse({ id: 'me', items: [] })
       }
       if (url === '/api/basket/me' && init?.method !== 'PUT') {
-        return jsonResponse({ items: [{ productId: 'lavanda-100', quantity: 2 }] })
+        return jsonResponse({
+          items: [{ productId: 'lavanda-100', quantity: 2 }],
+          version: 1,
+        })
       }
       if (url.startsWith('/api/basket/') && url !== '/api/basket/me') {
-        return jsonResponse({ items: [] })
+        return jsonResponse({ items: [], version: 0 })
       }
       return jsonResponse({})
     })
@@ -139,9 +148,12 @@ describe('useCart account flow', () => {
         return jsonResponse({ id: 'me', items: [] })
       }
       if (url === '/api/basket/me' && init?.method !== 'PUT') {
-        return jsonResponse({ items: [{ productId: 'lavanda-100', quantity: 5 }] })
+        return jsonResponse({
+          items: [{ productId: 'lavanda-100', quantity: 5 }],
+          version: 3,
+        })
       }
-      return jsonResponse({ items: [] })
+      return jsonResponse({ items: [], version: 0 })
     })
     vi.stubGlobal('fetch', fetchMock)
 
@@ -151,4 +163,81 @@ describe('useCart account flow', () => {
       expect(result.current.items[0]?.quantity).toBe(5)
     })
   })
-})
+
+  test('PUT velho recebe 409, recarrega e mostra alteração do agente', async () => {
+      authMock.user = {
+        username: 'sub-a',
+        email: 'cliente@example.com',
+      }
+      let getCount = 0
+      let putCount = 0
+      const putBodies: string[] = []
+      const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/basket/me/merge') {
+          return jsonResponse({ id: 'me', items: [] })
+        }
+        if (url === '/api/basket/me' && init?.method !== 'PUT') {
+          getCount += 1
+          return jsonResponse({
+            items: getCount < 3
+              ? [{ productId: 'lavanda-100', quantity: 1 }]
+              : [{ productId: 'lavanda-100', quantity: 5 }],
+            version: getCount < 3 ? 1 : 2,
+          })
+        }
+        if (url === '/api/basket/me' && init?.method === 'PUT') {
+          putCount += 1
+          putBodies.push(String(init.body))
+          return jsonResponse({ message: 'Conflito' }, false, 409)
+        }
+        return jsonResponse({ items: [], version: 0 })
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const { result } = renderHook(() => useCart([product]))
+      await waitFor(() => expect(result.current.items[0]?.quantity).toBe(1))
+
+      result.current.addToCart(product)
+
+      await waitFor(() => {
+        expect(putCount).toBe(2)
+        expect(getCount).toBe(4)
+        expect(result.current.items[0]?.quantity).toBe(5)
+        expect(result.current.conflictError).toMatch(/atualizada em outro dispositivo/)
+      })
+      expect(JSON.parse(putBodies[0])).toEqual({
+        items: [{ productId: 'lavanda-100', quantity: 2 }],
+        expectedVersion: 1,
+      })
+      expect(JSON.parse(putBodies[1])).toEqual({
+        items: [{ productId: 'lavanda-100', quantity: 6 }],
+        expectedVersion: 2,
+      })
+
+    })
+  })
+
+  test('erro 500 mostra mensagem clara em português', async () => {
+    authMock.user = null
+    const anonymousId = '11111111-2222-3333-4444-555555555555'
+    localStorage.setItem('volatille_basket_id', anonymousId)
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === `/api/basket/${anonymousId}` && init?.method !== 'PUT') {
+        return jsonResponse({ items: [], version: 0 })
+      }
+      if (url === `/api/basket/${anonymousId}` && init?.method === 'PUT') {
+        return jsonResponse({ message: 'Internal Server Error' }, false, 500)
+      }
+      return jsonResponse({})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { result } = renderHook(() => useCart([product]))
+    await waitFor(() => expect(result.current.items).toHaveLength(0))
+
+    result.current.addToCart(product)
+
+    await waitFor(() =>
+      expect(result.current.saveError).toMatch(/Não foi possível salvar a sacola/)
+    )
+  })

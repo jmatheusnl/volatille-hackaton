@@ -4,6 +4,7 @@ import type { UseCartResult } from '../hooks/useCart'
 import type { OrderPayload } from '../types/Order'
 import { formatPrice } from '../utils/formatPrice'
 import { scrollToSection } from '../utils/scrollToSection'
+import { acquireBodyScrollLock } from '../utils/bodyScrollLock'
 import { PaymentStep } from './PaymentStep'
 import './CartModal.css'
 
@@ -56,6 +57,7 @@ export function CartModal({
   cart,
 }: CartModalProps) {
   const auth = useAuth()
+  const reloadCart = cart.reload
   // Estado interno para alternar entre a visualização da sacola e a tela de confirmação
   const [isOrderConfirmed, setIsOrderConfirmed] = useState(false)
   // Armazena os dados do pedido recém-criado para exibição do resumo e do payload JSON
@@ -78,6 +80,12 @@ export function CartModal({
     return () => checkoutControllerRef.current?.abort()
   }, [])
 
+  useEffect(() => {
+    if (isOpen) {
+      void reloadCart().catch(() => {})
+    }
+  }, [isOpen, reloadCart])
+
   // Fecha o modal e faz a rolagem suave até a seção de catálogo
   const handleNavigateToCatalog = () => {
     handleClose()
@@ -95,12 +103,11 @@ export function CartModal({
     }
 
     document.addEventListener('keydown', handleKeyDown)
-    const originalOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    const releaseScrollLock = acquireBodyScrollLock()
 
     return () => {
       document.removeEventListener('keydown', handleKeyDown)
-      document.body.style.overflow = originalOverflow
+      releaseScrollLock()
     }
   }, [isOpen, handleClose])
 
@@ -471,6 +478,16 @@ export function CartModal({
                       Tentar unir novamente
                     </button>
                   </div>
+                )}
+                {cart.conflictError && (
+                  <p className="cart-modal__error" role="alert">
+                    {cart.conflictError}
+                  </p>
+                )}
+                {cart.saveError && (
+                  <p className="cart-modal__error" role="alert">
+                    {cart.saveError}
+                  </p>
                 )}
 
                 <button

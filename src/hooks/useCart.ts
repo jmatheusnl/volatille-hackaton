@@ -11,6 +11,12 @@ type BasketEntry = {
   quantity: number
 }
 
+class CartVersionConflictError extends Error {
+  constructor() {
+    super('A sacola foi atualizada em outro dispositivo.')
+  }
+}
+
 function isBasketEntry(value: unknown): value is BasketEntry {
   if (typeof value !== 'object' || value === null) return false
   const candidate = value as Record<string, unknown>
@@ -66,11 +72,14 @@ export type UseCartResult = {
   totalPrice: number
   isEmpty: boolean
   error: string | null
+  conflictError: string | null
+  saveError: string | null
   addToCart: (product: Product) => void
   updateQuantity: (productId: string, delta: number) => void
   removeFromCart: (productId: string) => void
   clearCart: () => void
   resetLocalCart: () => void
+  reload: () => Promise<void>
   waitForSave: () => Promise<void>
   retryMerge: () => Promise<void>
 }
@@ -82,6 +91,7 @@ export function useCart(products: Product[]): UseCartResult {
   const [basketId, setBasketId] = useState(initialAnonymousId)
   const [entries, setEntries] = useState<BasketEntry[]>([])
   const entriesRef = useRef<BasketEntry[]>([])
+  const versionRef = useRef(0)
   const isLoadedRef = useRef(false)
   const loadPromiseRef = useRef<Promise<void> | null>(null)
   const saveControllerRef = useRef<AbortController | null>(null)
@@ -89,9 +99,47 @@ export function useCart(products: Product[]): UseCartResult {
   const lastSaveFailedRef = useRef(false)
   const accountModeRef = useRef(false)
   const mergePromiseRef = useRef<Promise<void> | null>(null)
+  const operationQueueRef = useRef<Promise<void>>(Promise.resolve())
   const lastMergedUserRef = useRef<string | null>(null)
   const previousUserRef = useRef(auth.user)
   const [error, setError] = useState<string | null>(null)
+  const [conflictError, setConflictError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+
+  const reload = useCallback(async (): Promise<void> => {
+    const controller = new AbortController()
+    const request = async (): Promise<Response> => {
+      if (accountModeRef.current) {
+        const token = await auth.getAccessToken()
+        return fetch('/api/basket/me', {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        })
+      }
+      return fetch(`/api/basket/${anonymousIdRef.current}`, {
+        signal: controller.signal,
+      })
+    }
+    const response = await request()
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const data = (await response.json()) as unknown
+    if (
+      typeof data !== 'object' ||
+      data === null ||
+      !('items' in data) ||
+      !Array.isArray(data.items) ||
+      !data.items.every(isBasketEntry) ||
+      !('version' in data) ||
+      typeof data.version !== 'number' ||
+      !Number.isInteger(data.version) ||
+      data.version < 0
+    ) {
+      throw new Error('Sacola em formato inesperado')
+    }
+    entriesRef.current = data.items
+    versionRef.current = data.version
+    setEntries(data.items)
+  }, [auth])
 
   const persistEntries = useCallback(
     (nextEntries: BasketEntry[]): Promise<void> => {
@@ -112,28 +160,53 @@ export function useCart(products: Product[]): UseCartResult {
                 : {}),
             },
             ...(nextEntries.length > 0
-              ? { body: JSON.stringify({ items: nextEntries }) }
+              ? {
+                  body: JSON.stringify({
+                    items: nextEntries,
+                    expectedVersion: versionRef.current,
+                  }),
+                }
               : {}),
             signal: controller.signal,
           })
         }
 
         return nextEntries.length === 0
-          ? fetch(`/api/basket/${anonymousIdRef.current}`, {
+          ? fetch(`/api/basket/${anonymousIdRef.current}?expectedVersion=${versionRef.current}`, {
               method: 'DELETE',
               signal: controller.signal,
             })
           : fetch(`/api/basket/${anonymousIdRef.current}`, {
               method: 'PUT',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ items: nextEntries }),
+              body: JSON.stringify({
+                items: nextEntries,
+                expectedVersion: versionRef.current,
+              }),
               signal: controller.signal,
             })
       }
 
       const promise = request()
-        .then((response) => {
+        .then(async (response) => {
+          if (response.status === 409) {
+            throw new CartVersionConflictError()
+          }
           if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          if (nextEntries.length > 0) {
+            const data = (await response.json()) as { version?: unknown }
+            if (
+              typeof data.version !== 'number' ||
+              !Number.isInteger(data.version) ||
+              data.version < 0
+            ) {
+              throw new Error('Resposta de sacola inválida')
+            }
+            versionRef.current = data.version
+          } else {
+            versionRef.current = 0
+          }
+          setSaveError(null)
           if (pendingSaveRef.current === promise) {
             lastSaveFailedRef.current = false
           }
@@ -144,6 +217,14 @@ export function useCart(products: Product[]): UseCartResult {
           }
           if (pendingSaveRef.current === promise) {
             lastSaveFailedRef.current = true
+          }
+          if (
+            !(caught instanceof DOMException && caught.name === 'AbortError') &&
+            !(caught instanceof CartVersionConflictError)
+          ) {
+            setSaveError(
+              'Não foi possível salvar a sacola. Confira sua conexão e tente novamente.',
+            )
           }
           console.error('Erro ao salvar sacola:', caught)
           throw caught
@@ -174,7 +255,12 @@ export function useCart(products: Product[]): UseCartResult {
 
       const loadPromise = request()
         .then(async (response) => {
-          if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          if (!response.ok) {
+            if (response.status === 409) {
+              await reload()
+            }
+            throw new Error(`HTTP ${response.status}`)
+          }
           return (await response.json()) as unknown
         })
         .then((data) => {
@@ -183,7 +269,11 @@ export function useCart(products: Product[]): UseCartResult {
             data === null ||
             !('items' in data) ||
             !Array.isArray(data.items) ||
-            !data.items.every(isBasketEntry)
+            !data.items.every(isBasketEntry) ||
+            !('version' in data) ||
+            typeof data.version !== 'number' ||
+            !Number.isInteger(data.version) ||
+            data.version < 0
           ) {
             throw new Error('Sacola em formato inesperado')
           }
@@ -193,6 +283,7 @@ export function useCart(products: Product[]): UseCartResult {
             ? data.items
             : mergeEntries(data.items, pending)
           isLoadedRef.current = true
+          versionRef.current = data.version
           entriesRef.current = nextEntries
           setEntries(nextEntries)
           if (!account && pending.length > 0) {
@@ -211,7 +302,7 @@ export function useCart(products: Product[]): UseCartResult {
       loadPromiseRef.current = loadPromise
       await loadPromise
     },
-    [auth, persistEntries],
+    [auth, persistEntries, reload],
   )
 
   const waitForSave = useCallback(async () => {
@@ -282,6 +373,7 @@ export function useCart(products: Product[]): UseCartResult {
     accountModeRef.current = false
     lastMergedUserRef.current = null
     entriesRef.current = []
+    versionRef.current = 0
     setEntries([])
     setBasketId(created)
     setError(null)
@@ -300,62 +392,104 @@ export function useCart(products: Product[]): UseCartResult {
     }
   }, [auth.isLoading, auth.user, mergeAnonymous, switchToAnonymous])
 
+  useEffect(() => {
+    const handleFocus = () => {
+      void reload().catch(() => {})
+    }
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') handleFocus()
+    }
+    window.addEventListener('focus', handleFocus)
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => {
+      window.removeEventListener('focus', handleFocus)
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [reload])
+
   const retryMerge = useCallback(async () => {
     lastMergedUserRef.current = null
     await mergeAnonymous()
   }, [mergeAnonymous])
 
   const commitEntries = useCallback(
-    (nextEntries: BasketEntry[]) => {
-      entriesRef.current = nextEntries
-      setEntries(nextEntries)
-      if (isLoadedRef.current) persistEntries(nextEntries)
+    (transform: (current: BasketEntry[]) => BasketEntry[]): Promise<void> => {
+      const operation = operationQueueRef.current.then(async () => {
+        setConflictError(null)
+        await reload()
+        const applyIntent = () => {
+          const nextEntries = transform(entriesRef.current)
+          entriesRef.current = nextEntries
+          setEntries(nextEntries)
+          return nextEntries
+        }
+        let nextEntries = applyIntent()
+        try {
+          if (isLoadedRef.current) await persistEntries(nextEntries)
+        } catch (caught) {
+          if (!(caught instanceof CartVersionConflictError)) throw caught
+          await reload()
+          nextEntries = applyIntent()
+          try {
+            if (isLoadedRef.current) await persistEntries(nextEntries)
+          } catch (retryCaught) {
+            if (!(retryCaught instanceof CartVersionConflictError)) throw retryCaught
+            await reload()
+            setConflictError(
+              'A sacola foi atualizada em outro dispositivo. Recarregue a página e tente novamente.',
+            )
+            throw retryCaught
+          }
+        }
+      })
+      operationQueueRef.current = operation.catch(() => {})
+      return operation
     },
-    [persistEntries],
+    [persistEntries, reload],
   )
 
   const addToCart = useCallback(
     (product: Product) => {
-      const prev = entriesRef.current
-      const existingIndex = prev.findIndex((item) => item.productId === product.id)
-      const nextEntries =
-        existingIndex >= 0
+      void commitEntries((prev) => {
+        const existingIndex = prev.findIndex((item) => item.productId === product.id)
+        return existingIndex >= 0
           ? prev.map((item, index) =>
               index === existingIndex
                 ? { ...item, quantity: item.quantity + 1 }
                 : item,
             )
           : [...prev, { productId: product.id, quantity: 1 }]
-      commitEntries(nextEntries)
+      }).catch(() => {})
     },
     [commitEntries],
   )
 
   const updateQuantity = useCallback(
     (productId: string, delta: number) => {
-      const nextEntries = entriesRef.current
-        .map((item) => {
-          if (item.productId !== productId) return item
-          const newQuantity = item.quantity + delta
-          return newQuantity > 0 ? { ...item, quantity: newQuantity } : null
-        })
-        .filter((item): item is BasketEntry => item !== null)
-      commitEntries(nextEntries)
+      void commitEntries((current) =>
+        current
+          .map((item) => {
+            if (item.productId !== productId) return item
+            const newQuantity = item.quantity + delta
+            return newQuantity > 0 ? { ...item, quantity: newQuantity } : null
+          })
+          .filter((item): item is BasketEntry => item !== null),
+      ).catch(() => {})
     },
     [commitEntries],
   )
 
   const removeFromCart = useCallback(
     (productId: string) => {
-      commitEntries(
-        entriesRef.current.filter((item) => item.productId !== productId),
-      )
+      void commitEntries((current) =>
+        current.filter((item) => item.productId !== productId),
+      ).catch(() => {})
     },
     [commitEntries],
   )
 
   const clearCart = useCallback(() => {
-    commitEntries([])
+    void commitEntries(() => []).catch(() => {})
   }, [commitEntries])
 
   const resetLocalCart = useCallback(() => {
@@ -363,6 +497,8 @@ export function useCart(products: Product[]): UseCartResult {
     pendingSaveRef.current = null
     lastSaveFailedRef.current = false
     entriesRef.current = []
+    versionRef.current = 0
+    versionRef.current = 0
     setEntries([])
   }, [])
 
@@ -397,11 +533,14 @@ export function useCart(products: Product[]): UseCartResult {
     totalPrice,
     isEmpty: items.length === 0,
     error,
+    conflictError,
+    saveError,
     addToCart,
     updateQuantity,
     removeFromCart,
     clearCart,
     resetLocalCart,
+    reload,
     waitForSave,
     retryMerge,
   }
