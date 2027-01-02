@@ -28,7 +28,7 @@ export function ChatBlock({
 }: ChatBlockProps) {
   switch (block.type) {
     case 'products':
-      return <ChatProducts items={block.data.items} onAddToCart={cart.addToCart} />
+      return <ChatProducts items={block.data.items} cart={cart} />
     case 'cart':
       return <ChatCart snapshot={block.data} isLatest={isLatest} cart={cart} onSend={onSend} />
     case 'shipping':

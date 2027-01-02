@@ -126,3 +126,60 @@ ul.chat-card {
   line-height: 1.35;
   margin: 0 0 0.75rem;
 }
+
+.chat-product {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.chat-product + .chat-product {
+  border-top: 1px solid var(--line);
+  padding-top: 0.6rem;
+}
+
+.chat-product__actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.chat-product__add {
+  flex: 1;
+  min-height: 2.25rem;
+}
+
+.chat-product__add:disabled {
+  background: var(--cream);
+  border-color: var(--line);
+  color: var(--navy);
+  cursor: default;
+}
+
+.chat-stepper {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--navy);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  color: var(--navy);
+  font-weight: 600;
+}
+
+.chat-stepper span {
+  min-width: 2rem;
+  text-align: center;
+}
+
+.chat-stepper button {
+  width: 2.25rem;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--navy);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.chat-stepper button:hover {
+  background: var(--cream);
+}
