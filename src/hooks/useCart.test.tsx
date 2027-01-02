@@ -39,10 +39,10 @@ const product: Product = {
   keywords: [],
 }
 
-function jsonResponse(data: unknown, ok = true): Response {
+function jsonResponse(data: unknown, ok = true, status = ok ? 200 : 400): Response {
   return {
     ok,
-    status: ok ? 200 : 400,
+    status,
     json: async () => data,
   } as Response
 }
@@ -61,13 +61,19 @@ describe('useCart account flow', () => {
     localStorage.setItem('volatille_basket_id', anonymousId)
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === `/api/basket/${anonymousId}` && init?.method !== 'PUT') {
-        return jsonResponse({ items: [{ productId: 'lavanda-100', quantity: 1 }] })
+        return jsonResponse({
+          items: [{ productId: 'lavanda-100', quantity: 1 }],
+          version: 0,
+        })
       }
       if (url === '/api/basket/me/merge') {
         return jsonResponse({ id: 'me', items: [{ productId: 'lavanda-100', quantity: 3 }] })
       }
       if (url === '/api/basket/me' && init?.method !== 'PUT') {
-        return jsonResponse({ items: [{ productId: 'lavanda-100', quantity: 3 }] })
+        return jsonResponse({
+          items: [{ productId: 'lavanda-100', quantity: 3 }],
+          version: 2,
+        })
       }
       return jsonResponse({})
     })
@@ -107,10 +113,13 @@ describe('useCart account flow', () => {
         return jsonResponse({ id: 'me', items: [] })
       }
       if (url === '/api/basket/me' && init?.method !== 'PUT') {
-        return jsonResponse({ items: [{ productId: 'lavanda-100', quantity: 2 }] })
+        return jsonResponse({
+          items: [{ productId: 'lavanda-100', quantity: 2 }],
+          version: 1,
+        })
       }
       if (url.startsWith('/api/basket/') && url !== '/api/basket/me') {
-        return jsonResponse({ items: [] })
+        return jsonResponse({ items: [], version: 0 })
       }
       return jsonResponse({})
     })
@@ -139,9 +148,12 @@ describe('useCart account flow', () => {
         return jsonResponse({ id: 'me', items: [] })
       }
       if (url === '/api/basket/me' && init?.method !== 'PUT') {
-        return jsonResponse({ items: [{ productId: 'lavanda-100', quantity: 5 }] })
+        return jsonResponse({
+          items: [{ productId: 'lavanda-100', quantity: 5 }],
+          version: 3,
+        })
       }
-      return jsonResponse({ items: [] })
+      return jsonResponse({ items: [], version: 0 })
     })
     vi.stubGlobal('fetch', fetchMock)
 
@@ -151,4 +163,50 @@ describe('useCart account flow', () => {
       expect(result.current.items[0]?.quantity).toBe(5)
     })
   })
-})
+
+  test('PUT velho recebe 409, recarrega e mostra alteração do agente', async () => {
+      authMock.user = {
+        username: 'sub-a',
+        email: 'cliente@example.com',
+      }
+      let getCount = 0
+      let putCount = 0
+      let putBody = ''
+      const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/basket/me/merge') {
+          return jsonResponse({ id: 'me', items: [] })
+        }
+        if (url === '/api/basket/me' && init?.method !== 'PUT') {
+          getCount += 1
+          return jsonResponse({
+            items: getCount < 3
+              ? [{ productId: 'lavanda-100', quantity: 1 }]
+              : [{ productId: 'lavanda-100', quantity: 5 }],
+            version: getCount < 3 ? 1 : 2,
+          })
+        }
+        if (url === '/api/basket/me' && init?.method === 'PUT') {
+          putCount += 1
+          putBody = String(init.body)
+          return jsonResponse({ message: 'Conflito' }, false, 409)
+        }
+        return jsonResponse({ items: [], version: 0 })
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const { result } = renderHook(() => useCart([product]))
+      await waitFor(() => expect(result.current.items[0]?.quantity).toBe(1))
+
+      result.current.addToCart(product)
+
+      await waitFor(() => {
+        expect(putCount).toBe(1)
+        expect(getCount).toBe(3)
+        expect(result.current.items[0]?.quantity).toBe(5)
+      })
+      expect(JSON.parse(putBody)).toEqual({
+        items: [{ productId: 'lavanda-100', quantity: 2 }],
+        expectedVersion: 1,
+      })
+    })
+  })
