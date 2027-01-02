@@ -213,5 +213,31 @@ describe('useCart account flow', () => {
         items: [{ productId: 'lavanda-100', quantity: 6 }],
         expectedVersion: 2,
       })
+
     })
+  })
+
+  test('erro 500 mostra mensagem clara em português', async () => {
+    authMock.user = null
+    const anonymousId = '11111111-2222-3333-4444-555555555555'
+    localStorage.setItem('volatille_basket_id', anonymousId)
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === `/api/basket/${anonymousId}` && init?.method !== 'PUT') {
+        return jsonResponse({ items: [], version: 0 })
+      }
+      if (url === `/api/basket/${anonymousId}` && init?.method === 'PUT') {
+        return jsonResponse({ message: 'Internal Server Error' }, false, 500)
+      }
+      return jsonResponse({})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { result } = renderHook(() => useCart([product]))
+    await waitFor(() => expect(result.current.items).toHaveLength(0))
+
+    result.current.addToCart(product)
+
+    await waitFor(() =>
+      expect(result.current.saveError).toMatch(/Não foi possível salvar a sacola/)
+    )
   })

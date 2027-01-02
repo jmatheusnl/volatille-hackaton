@@ -310,10 +310,11 @@ async function handlePut(tableName: string, id: string, event: HttpEvent) {
           version: { N: String(nextVersion) },
         },
         ConditionExpression:
-          'attribute_not_exists(id) OR (:expectedVersion = 0 AND expiresAt <= :now) OR attribute_not_exists(version) OR version = :expectedVersion',
+          'attribute_not_exists(id) OR (:expectedVersion = :zero AND expiresAt <= :now) OR attribute_not_exists(version) OR version = :expectedVersion',
         ExpressionAttributeValues: {
           ':expectedVersion': { N: String(expectedVersion) },
           ':now': { N: String(Math.floor(Date.now() / 1000)) },
+          ':zero': { N: '0' },
         },
       }),
     );
@@ -345,10 +346,11 @@ async function handleDelete(tableName: string, id: string, event: HttpEvent) {
         TableName: tableName,
         Key: { id: { S: id } },
         ConditionExpression:
-          'attribute_not_exists(id) OR (:expectedVersion = 0 AND expiresAt <= :now) OR attribute_not_exists(version) OR version = :expectedVersion',
+          'attribute_not_exists(id) OR (:expectedVersion = :zero AND expiresAt <= :now) OR attribute_not_exists(version) OR version = :expectedVersion',
         ExpressionAttributeValues: {
           ':expectedVersion': { N: String(expectedVersion) },
           ':now': { N: String(Math.floor(Date.now() / 1000)) },
+          ':zero': { N: '0' },
         },
       }),
     );
@@ -443,10 +445,11 @@ async function handlePutAccount(
           version: { N: String(nextVersion) },
         },
         ConditionExpression:
-          'attribute_not_exists(id) OR (:expectedVersion = 0 AND expiresAt <= :now) OR attribute_not_exists(version) OR version = :expectedVersion',
+          'attribute_not_exists(id) OR (:expectedVersion = :zero AND expiresAt <= :now) OR attribute_not_exists(version) OR version = :expectedVersion',
         ExpressionAttributeValues: {
           ':expectedVersion': { N: String(expectedVersion) },
           ':now': { N: String(Math.floor(Date.now() / 1000)) },
+          ':zero': { N: '0' },
         },
       }),
     );
@@ -482,10 +485,11 @@ async function handleDeleteAccount(
         TableName: tableName,
         Key: { id: { S: accountKey(sub) } },
         ConditionExpression:
-          'attribute_not_exists(id) OR (:expectedVersion = 0 AND expiresAt <= :now) OR attribute_not_exists(version) OR version = :expectedVersion',
+          'attribute_not_exists(id) OR (:expectedVersion = :zero AND expiresAt <= :now) OR attribute_not_exists(version) OR version = :expectedVersion',
         ExpressionAttributeValues: {
           ':expectedVersion': { N: String(expectedVersion) },
           ':now': { N: String(Math.floor(Date.now() / 1000)) },
+          ':zero': { N: '0' },
         },
       }),
     );
@@ -601,10 +605,11 @@ async function handleMergeAccount(
           version: { N: String(nextVersion) },
         },
         ConditionExpression:
-          'attribute_not_exists(id) OR (:expectedVersion = 0 AND expiresAt <= :now) OR attribute_not_exists(version) OR version = :expectedVersion',
+          'attribute_not_exists(id) OR (:expectedVersion = :zero AND expiresAt <= :now) OR attribute_not_exists(version) OR version = :expectedVersion',
         ExpressionAttributeValues: {
           ':expectedVersion': { N: String(accountVersion) },
           ':now': { N: String(Math.floor(Date.now() / 1000)) },
+          ':zero': { N: '0' },
         },
       }),
     );

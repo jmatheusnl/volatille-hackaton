@@ -73,6 +73,7 @@ export type UseCartResult = {
   isEmpty: boolean
   error: string | null
   conflictError: string | null
+  saveError: string | null
   addToCart: (product: Product) => void
   updateQuantity: (productId: string, delta: number) => void
   removeFromCart: (productId: string) => void
@@ -103,6 +104,7 @@ export function useCart(products: Product[]): UseCartResult {
   const previousUserRef = useRef(auth.user)
   const [error, setError] = useState<string | null>(null)
   const [conflictError, setConflictError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   const reload = useCallback(async (): Promise<void> => {
     const controller = new AbortController()
@@ -204,6 +206,7 @@ export function useCart(products: Product[]): UseCartResult {
           } else {
             versionRef.current = 0
           }
+          setSaveError(null)
           if (pendingSaveRef.current === promise) {
             lastSaveFailedRef.current = false
           }
@@ -214,6 +217,14 @@ export function useCart(products: Product[]): UseCartResult {
           }
           if (pendingSaveRef.current === promise) {
             lastSaveFailedRef.current = true
+          }
+          if (
+            !(caught instanceof DOMException && caught.name === 'AbortError') &&
+            !(caught instanceof CartVersionConflictError)
+          ) {
+            setSaveError(
+              'Não foi possível salvar a sacola. Confira sua conexão e tente novamente.',
+            )
           }
           console.error('Erro ao salvar sacola:', caught)
           throw caught
@@ -523,6 +534,7 @@ export function useCart(products: Product[]): UseCartResult {
     isEmpty: items.length === 0,
     error,
     conflictError,
+    saveError,
     addToCart,
     updateQuantity,
     removeFromCart,

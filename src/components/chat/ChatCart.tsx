@@ -16,9 +16,9 @@ export function ChatCart({ snapshot, isLatest, cart }: ChatCartProps) {
     if(items.length === 0) {
         return (
           <>
-            {isLatest && cart.conflictError && (
+            {isLatest && (cart.conflictError || cart.saveError) && (
               <p className="chat-card__error" role="alert">
-                {cart.conflictError}
+                {cart.conflictError ?? cart.saveError}
               </p>
             )}
             <p className="chat-card">Sua sacola está vazia.</p>
@@ -28,9 +28,9 @@ export function ChatCart({ snapshot, isLatest, cart }: ChatCartProps) {
 
     return (
         <div className="chat-card">
-      {isLatest && cart.conflictError && (
+      {isLatest && (cart.conflictError || cart.saveError) && (
         <p className="chat-card__error" role="alert">
-          {cart.conflictError}
+          {cart.conflictError ?? cart.saveError}
         </p>
       )}
       <ul className="chat-card__list">
