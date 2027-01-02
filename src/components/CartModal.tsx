@@ -56,6 +56,7 @@ export function CartModal({
   cart,
 }: CartModalProps) {
   const auth = useAuth()
+  const reloadCart = cart.reload
   // Estado interno para alternar entre a visualização da sacola e a tela de confirmação
   const [isOrderConfirmed, setIsOrderConfirmed] = useState(false)
   // Armazena os dados do pedido recém-criado para exibição do resumo e do payload JSON
@@ -77,6 +78,12 @@ export function CartModal({
   useEffect(() => {
     return () => checkoutControllerRef.current?.abort()
   }, [])
+
+  useEffect(() => {
+    if (isOpen) {
+      void reloadCart().catch(() => {})
+    }
+  }, [isOpen, reloadCart])
 
   // Fecha o modal e faz a rolagem suave até a seção de catálogo
   const handleNavigateToCatalog = () => {

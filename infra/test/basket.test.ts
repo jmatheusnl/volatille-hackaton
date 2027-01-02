@@ -145,7 +145,10 @@ describe('Basket HTTP Lambda', () => {
 
       const response = await handler(
         makeEvent('PUT', {
-          body: JSON.stringify({ items: [{ productId: 'inexistente', quantity: 1 }] }),
+          body: JSON.stringify({
+            items: [{ productId: 'inexistente', quantity: 1 }],
+            expectedVersion: 0,
+          }),
         }),
       );
 
@@ -160,11 +163,16 @@ describe('Basket HTTP Lambda', () => {
           'lavanda-100': { price: 89.9, scent: 'Lavanda', size: '100ml' },
         }),
       );
-      mockDynamoSend.mockResolvedValueOnce({});
+      mockDynamoSend
+        .mockResolvedValueOnce({})
+        .mockResolvedValueOnce({});
 
       const response = await handler(
         makeEvent('PUT', {
-          body: JSON.stringify({ items: [{ productId: 'lavanda-100', quantity: 2 }] }),
+          body: JSON.stringify({
+            items: [{ productId: 'lavanda-100', quantity: 2 }],
+            expectedVersion: 0,
+          }),
         }),
       );
 
@@ -172,9 +180,10 @@ describe('Basket HTTP Lambda', () => {
       expect(parseJsonBody(response)).toEqual({
         id: VALID_BASKET_ID,
         items: [{ productId: 'lavanda-100', quantity: 2 }],
+        version: 1,
       });
-      expect(mockDynamoSend).toHaveBeenCalledTimes(1);
-      const putCmd = mockDynamoSend.mock.calls[0][0];
+      expect(mockDynamoSend).toHaveBeenCalledTimes(2);
+      const putCmd = mockDynamoSend.mock.calls[1][0];
       expect(Number(putCmd.input.Item.expiresAt.N)).toBeGreaterThan(Math.floor(Date.now() / 1000));
     });
   });
