@@ -3,22 +3,23 @@ import type { CartItem } from '../../types/Cart'
 import { formatPrice } from '../../utils/formatPrice'
 
 type ChatCartProps = {
-    snapshot: { items: CartItem[]; totalAmount: number }
-    isLatest: boolean
-    cart: UseCartResult
+  snapshot: { items: CartItem[]; totalAmount: number }
+  isLatest: boolean
+  cart: UseCartResult
+  onSend: (message: string) => void
 }
 
-//O CARTÃO MAIS RECENTE MOSTRA A SACOLA AO VIVO, OS ANTIGOS FICAM COMO HISTÓRICO
-export function ChatCart({ snapshot, isLatest, cart }: ChatCartProps) {
-    const items = isLatest ? cart.items : snapshot.items
-    const total = isLatest ? cart.totalPrice : snapshot.totalAmount
-    
-    if(items.length === 0) {
-        return <p className="chat-card">Sua sacola está vazia.</p>
-    }
+// O cartão mais recente mostra a sacola ao vivo; os antigos ficam como histórico
+export function ChatCart({ snapshot, isLatest, cart, onSend }: ChatCartProps) {
+  const items = isLatest ? cart.items : snapshot.items
+  const total = isLatest ? cart.totalPrice : snapshot.totalAmount
 
-    return (
-        <div className="chat-card">
+  if (items.length === 0) {
+    return <p className="chat-card">Sua sacola está vazia.</p>
+  }
+
+  return (
+    <div className="chat-card">
       <ul className="chat-card__list">
         {items.map(({ product, quantity }) => (
           <li key={product.id} className="chat-card__row">
@@ -54,6 +55,15 @@ export function ChatCart({ snapshot, isLatest, cart }: ChatCartProps) {
         <span>Total</span>
         <strong>{formatPrice(total)}</strong>
       </p>
+      {isLatest && (
+        <button
+          type="button"
+          className="chat-card__button"
+          onClick={() => onSend('Quero finalizar a compra')}
+        >
+          Finalizar compra
+        </button>
+      )}
     </div>
   )
 }

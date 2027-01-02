@@ -6,6 +6,7 @@ import type { AgentBlock } from '../types/agent'
 import type { Product } from '../types/Product'
 import { ChatBlock } from './chat/ChatBlock'
 import './ChatWidget.css'
+import type { OrderPayload } from '../types/Order'
 
 type ChatMessage = {
   id: string
@@ -19,6 +20,7 @@ type ChatMessage = {
 type ChatWidgetProps = {
   cart: UseCartResult
   products: Product[]
+  onRequireLogin: () => void
 }
 
 const MAX_MESSAGE_LENGTH = 500
@@ -45,7 +47,7 @@ const QUICK_PROMPTS = [
   'Como usar e cuidar do difusor?',
 ]
 
-export function ChatWidget({ cart, products }: ChatWidgetProps) {
+export function ChatWidget({ cart, products, onRequireLogin }: ChatWidgetProps) {
   const auth = useAuth()
   const [sessionId] = useState(() => crypto.randomUUID())
   const [isOpen, setIsOpen] = useState(false)
@@ -130,6 +132,14 @@ export function ChatWidget({ cart, products }: ChatWidgetProps) {
     }
   }
 
+  function showOrder(messageId: string, order: OrderPayload) {
+  setMessages((prev) =>
+      prev.map((msg) =>
+        msg.id === messageId ? { ...msg, blocks: [{ type: 'order', data: order }] } : msg,
+      ),
+    )
+  }
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
     void sendMessage(input)
@@ -179,6 +189,9 @@ export function ChatWidget({ cart, products }: ChatWidgetProps) {
                   block={block}
                   isLatest={latestByType.get(block.type) === msg.id}
                   cart={cart}
+                  onSend={(text) => void sendMessage(text)}
+                  onRequireLogin={onRequireLogin}
+                  onOrder={(order) => showOrder(msg.id, order)}
                 />
               ))}
             </Fragment>
