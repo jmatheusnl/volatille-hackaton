@@ -18,13 +18,13 @@ afterEach(cleanup)
 
 describe('ChatCart', () => {
   test('o cartão mais recente altera a sacola', async () => {
-    render(<ChatCart snapshot={data} isLatest cart={cart} />)
+    render(<ChatCart snapshot={data} isLatest cart={cart} onSend={vi.fn()} />)
     await userEvent.click(screen.getByRole('button', { name: /Aumentar Chá Branco/ }))
     expect(cart.updateQuantity).toHaveBeenCalledWith(data.items[0].product.id, 1)
   })
 
   test('um cartão antigo é somente leitura', () => {
-    render(<ChatCart snapshot={data} isLatest={false} cart={cart} />)
+    render(<ChatCart snapshot={data} isLatest={false} cart={cart} onSend={vi.fn()} />)
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 })

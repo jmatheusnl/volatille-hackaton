@@ -3,34 +3,36 @@ import type { CartItem } from '../../types/Cart'
 import { formatPrice } from '../../utils/formatPrice'
 
 type ChatCartProps = {
-    snapshot: { items: CartItem[]; totalAmount: number }
-    isLatest: boolean
-    cart: UseCartResult
+  snapshot: { items: CartItem[]; totalAmount: number }
+  isLatest: boolean
+  cart: UseCartResult
+  onSend: (message: string) => void
 }
 
-//O CARTÃO MAIS RECENTE MOSTRA A SACOLA AO VIVO, OS ANTIGOS FICAM COMO HISTÓRICO
-export function ChatCart({ snapshot, isLatest, cart }: ChatCartProps) {
-    const items = isLatest ? cart.items : snapshot.items
-    const total = isLatest ? cart.totalPrice : snapshot.totalAmount
-    
-    if(items.length === 0) {
-        return (
-          <>
-            {isLatest && (cart.conflictError || cart.saveError) && (
-              <p className="chat-card__error" role="alert">
-                {cart.conflictError ?? cart.saveError}
-              </p>
-            )}
-            <p className="chat-card">Sua sacola está vazia.</p>
-          </>
-        )
-    }
+// O cartão mais recente mostra a sacola ao vivo; os antigos ficam como histórico
+export function ChatCart({ snapshot, isLatest, cart, onSend }: ChatCartProps) {
+  const items = isLatest ? cart.items : snapshot.items
+  const total = isLatest ? cart.totalPrice : snapshot.totalAmount
+  const cartError = isLatest ? (cart.conflictError ?? cart.saveError) : null
 
+  if (items.length === 0) {
     return (
-        <div className="chat-card">
-      {isLatest && (cart.conflictError || cart.saveError) && (
+      <>
+        {cartError && (
+          <p className="chat-card__error" role="alert">
+            {cartError}
+          </p>
+        )}
+        <p className="chat-card">Sua sacola está vazia.</p>
+      </>
+    )
+  }
+
+  return (
+    <div className="chat-card">
+      {cartError && (
         <p className="chat-card__error" role="alert">
-          {cart.conflictError ?? cart.saveError}
+          {cartError}
         </p>
       )}
       <ul className="chat-card__list">
@@ -68,6 +70,15 @@ export function ChatCart({ snapshot, isLatest, cart }: ChatCartProps) {
         <span>Total</span>
         <strong>{formatPrice(total)}</strong>
       </p>
+      {isLatest && (
+        <button
+          type="button"
+          className="chat-card__button"
+          onClick={() => onSend('Quero finalizar a compra')}
+        >
+          Finalizar compra
+        </button>
+      )}
     </div>
   )
 }

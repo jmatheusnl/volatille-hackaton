@@ -33,7 +33,7 @@ describe('ChatWidget', () => {
 
     render(
       <MemoryRouter>
-        <ChatWidget cart={cart} products={[product]} />
+        <ChatWidget cart={cart} products={[product]} onRequireLogin={vi.fn()} />
       </MemoryRouter>,
     )
     await user.click(screen.getByRole('button', { name: 'Abrir assistente da Volatille' }))

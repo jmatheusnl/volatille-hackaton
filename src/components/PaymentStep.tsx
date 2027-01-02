@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useSavedCards } from "../hooks/useSavedCards"
 import { formatPrice } from "../utils/formatPrice"
 import { CardForm } from "./CardForm"
+import { useId } from "react"
 
 //PIX FICTÍCIO, APENAS DEMONSTRAÇÃO
 const PIX_DEMO_CODE = "PIX-DEMONSTRACAO-VOLATILLE-NAO-PAGAR"
@@ -9,7 +10,7 @@ const PIX_DEMO_CODE = "PIX-DEMONSTRACAO-VOLATILLE-NAO-PAGAR"
 type PaymentStepProps = {
     total: number
     error: string | null
-    onBack: () => void
+    onBack?: () => void
     onConfirm: (payment: { method: 'pix' | 'card'; cardId?: string; installments?: number }) => void
     isAuthenticated: boolean
     onRequireLogin: () => void
@@ -56,13 +57,17 @@ export function PaymentStep({ total, error, onBack, onConfirm, isAuthenticated, 
         }
     }
 
+    const groupId = useId()
+
     return (
         <div className="cart-modal__content">
             <div className="cart-modal__toolbar">
                 <span className="cart-modal__toolbar-count">Forma de pagamento</span>
-                <button type="button" className="cart-modal__clear-btn" onClick={onBack}>
-                Voltar à sacola
-                </button>
+                {onBack && (
+                    <button type="button" className="cart-modal__clear-btn" onClick={onBack}>
+                    Voltar à sacola
+                    </button>
+                )}
             </div>
 
         <div className="payment__body">
@@ -71,7 +76,7 @@ export function PaymentStep({ total, error, onBack, onConfirm, isAuthenticated, 
             <label key={option} className="payment__option">
                 <input
                 type="radio"
-                name="payment-method"
+                name={`payment-method-${groupId}`}
                 checked={method === option}
                 onChange={() => handleMethodChange(option)}
                 />
@@ -98,7 +103,7 @@ export function PaymentStep({ total, error, onBack, onConfirm, isAuthenticated, 
                     <label className="payment__card">
                     <input
                         type="radio"
-                        name="saved-card"
+                        name={`saved-card-${groupId}`}
                         checked={selected?.id === card.id}
                         onChange={() => setSelectedId(card.id)}
                     />
